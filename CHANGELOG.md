@@ -4,8 +4,6 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
-- `kelbo service install` also passes the terminal's `PATH`, `SHELL` and `LANG` to the service on Linux and macOS: systemd and launchd start with a minimal `PATH`, so Node.js from Homebrew or nvm and the user's shell (fish, zsh) were not found.
-
 ## [3.0.0-alpha.1] - 2026-12-24
 
 First pre-release, to try the release workflow, the install scripts and the self-update. Kelbo 2 is still the version to use.
@@ -15,3 +13,4 @@ First pre-release, to try the release workflow, the install scripts and the self
 - MCP server and `kelbo mcp` stdio bridge; extensions installed, updated and removed from the panel or with `kelbo ext`.
 - Self-update from the GitHub releases (checked against `SHA256SUMS`, previous version kept), `kelbo service install` to start at login without PM2, restart from the interface.
 - `install.sh` (Linux, macOS) and `install.ps1` (Windows).
+- `kelbo service install` also passes the terminal's `PATH`, `SHELL` and `LANG` to the service on Linux and macOS: systemd and launchd start with a minimal `PATH`, so Node.js from Homebrew or nvm and the user's shell (fish, zsh) were not found.
