@@ -21,6 +21,8 @@ pub struct Settings {
     /// `KELBO_CONFIG`; senza, `config.json` nella cartella di Kelbo (decisa in M2 con `~/.kelbo`)
     pub config: Option<PathBuf>,
     pub home: Option<PathBuf>,
+    /// `KELBO_EXTENSIONS_DIR`: estensioni incluse
+    pub extensions_dir: Option<PathBuf>,
 }
 
 impl Settings {
@@ -48,6 +50,24 @@ impl Settings {
             .unwrap_or_else(|| self.home_dir().join("config.json"))
     }
 
+    /// Estensioni incluse: `KELBO_EXTENSIONS_DIR`, altrimenti `extensions` accanto all'eseguibile
+    pub fn builtin_dir(&self) -> PathBuf {
+        self.extensions_dir.clone().unwrap_or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(|p| p.join("extensions")))
+                .unwrap_or_else(|| PathBuf::from("extensions"))
+        })
+    }
+
+    /// Cartelle delle estensioni: incluse, poi installate (`<home>/extensions`)
+    pub fn extension_dirs(&self) -> Vec<(PathBuf, String)> {
+        vec![
+            (self.builtin_dir(), "builtin".into()),
+            (self.home_dir().join("extensions"), "installed".into()),
+        ]
+    }
+
     pub fn from_env() -> Self {
         Self::from(|k| std::env::var(k).ok())
     }
@@ -62,6 +82,9 @@ impl Settings {
             port,
             config: var_from("CONFIG", get).map(PathBuf::from),
             home: var_from("HOME", get).map(PathBuf::from),
+            extensions_dir: var_from("EXTENSIONS_DIR", get)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
         }
     }
 }

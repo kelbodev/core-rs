@@ -57,16 +57,36 @@ fn main() {
         .expect("socket non bloccante");
 
     let config = settings.config_path();
-    // stesse righe di Kelbo 2 (chi lo avvia, test compresi, aspetta "Estensioni:")
-    println!("Kelbo {VERSION} → {url}");
-    println!("Config: {}", config.display());
-    println!("Estensioni: nessuna");
-    let state = app::AppState::new(settings.port, config);
+    let state =
+        app::AppState::with_extensions(settings.port, config.clone(), settings.extension_dirs());
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let shown = url.clone();
     let server = std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("runtime tokio");
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener tokio");
+            let st = state.clone();
+            tokio::task::spawn_blocking(move || st.extensions.load())
+                .await
+                .expect("estensioni");
+            // stesse righe di Kelbo 2 (chi lo avvia, test compresi, aspetta "Estensioni:")
+            println!("Kelbo {VERSION} → {shown}");
+            println!("Config: {}", config.display());
+            let active: Vec<String> = state
+                .extensions
+                .list()
+                .iter()
+                .filter(|e| e["state"] != "disabled")
+                .map(|e| kelbo::js::string(e.get("code")))
+                .collect();
+            println!(
+                "Estensioni: {}",
+                if active.is_empty() {
+                    "nessuna".to_string()
+                } else {
+                    active.join(", ")
+                }
+            );
             let shutdown = async move {
                 tokio::select! {
                     _ = stop_rx => {}

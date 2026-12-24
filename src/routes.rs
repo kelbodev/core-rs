@@ -81,8 +81,8 @@ fn today() -> String {
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         // nessuna estensione ancora (M3): la shell parte vuota
-        .route("/extensions", get(|| async { axum::Json(json!([])) }))
-        .route("/i18n/languages", get(|| async { axum::Json(json!({ "source": crate::errors::SOURCE_LANG, "languages": crate::i18n::languages() })) }))
+        .route("/extensions", get(|State(s): S| async move { axum::Json(Value::Array(s.extensions.list())) }))
+        .route("/i18n/languages", get(|State(s): S| async move { axum::Json(json!({ "source": crate::errors::SOURCE_LANG, "languages": crate::i18n::languages(&s.extensions.catalogs()) })) }))
         // progetti e cartelle della sidebar
         .route("/projects", get(list_projects).post(|State(s): S, JsonBody(b): JsonBody| async move { ok(projects::create_project(&s.store, &b)?) }))
         .route(
@@ -105,16 +105,15 @@ pub fn router() -> Router<Arc<AppState>> {
                     ok(json!({ "ok": true }))
                 }),
         )
-        // layout: le estensioni nelle varie posizioni arrivano con M3 (per ora nessuna)
         .route("/layout", get(|State(s): S| async move { ok(layout::get(&s.store)?) }))
         .route(
             "/layout/tabs",
-            put(|State(s): S, JsonBody(b): JsonBody| async move { ok(layout::set_order(&s.store, "tabs", field(&b, "tabs"), &[])?) })
+            put(|State(s): S, JsonBody(b): JsonBody| async move { ok(layout::set_order(&s.store, "tabs", field(&b, "tabs"), &s.extensions.codes_at(&["tab", "tab-icon"]))?) })
                 .delete(|State(s): S| async move { ok(layout::reset_order(&s.store, "tabs")?) }),
         )
         .route(
             "/layout/rail",
-            put(|State(s): S, JsonBody(b): JsonBody| async move { ok(layout::set_order(&s.store, "rail", field(&b, "rail"), &[])?) })
+            put(|State(s): S, JsonBody(b): JsonBody| async move { ok(layout::set_order(&s.store, "rail", field(&b, "rail"), &s.extensions.codes_at(&["sidebar"]))?) })
                 .delete(|State(s): S| async move { ok(layout::reset_order(&s.store, "rail")?) }),
         )
         .route(
@@ -122,7 +121,9 @@ pub fn router() -> Router<Arc<AppState>> {
             put(|State(s): S, Path(code): Path<String>, JsonBody(b): JsonBody| async move {
                 // `position ?? null`; un valore che non è un testo non è una posizione valida
                 let position = field(&b, "position").filter(|p| !p.is_null()).map(|p| p.as_str().unwrap_or(""));
-                ok(layout::set_position(&s.store, &code, position, None)?)
+                let ext = s.extensions.list().into_iter().find(|e| e["code"] == code.as_str() && e["duplicate"] != true);
+                let manifest_position = ext.filter(|e| crate::js::truthy(e.pointer("/frontend/js"))).and_then(|e| e["manifestPosition"].as_str().map(str::to_string));
+                ok(layout::set_position(&s.store, &code, position, manifest_position.as_deref())?)
             }),
         )
         .route("/layout/theme", put(|State(s): S, JsonBody(b): JsonBody| async move { ok(layout::set_theme(&s.store, &b)?) }))

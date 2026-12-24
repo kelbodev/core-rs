@@ -81,7 +81,31 @@ pub fn serve(req: &Request) -> Option<Response> {
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let mut mime = file.metadata.mimetype().to_string();
+    Some(respond(
+        req,
+        file.data.into_owned(),
+        file.metadata.mimetype(),
+        &etag,
+    ))
+}
+
+/// Un file dal disco (frontend delle estensioni), con ETag e tipo dall'estensione del file
+pub fn serve_disk(req: &Request, path: &std::path::Path) -> Option<Response> {
+    let data = std::fs::read(path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let etag = format!("W/\"{:x}-{:x}\"", data.len(), mtime);
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    Some(respond(req, data, mime.essence_str(), &etag))
+}
+
+fn respond(req: &Request, data: Vec<u8>, mime: &str, etag: &str) -> Response {
+    let mut mime = mime.to_string();
     if mime.starts_with("text/")
         || mime == "application/javascript"
         || mime == "application/json"
@@ -100,10 +124,10 @@ pub fn serve(req: &Request) -> Option<Response> {
     } else if req.method() == Method::HEAD {
         let mut r = Response::new(Body::empty());
         r.headers_mut()
-            .insert(header::CONTENT_LENGTH, HeaderValue::from(file.data.len()));
+            .insert(header::CONTENT_LENGTH, HeaderValue::from(data.len()));
         r
     } else {
-        Response::new(Body::from(file.data.into_owned()))
+        Response::new(Body::from(data))
     };
     let h = res.headers_mut();
     // come express.static: la pagina ricontrolla sempre (ETag), niente copie vecchie dopo un aggiornamento
@@ -111,13 +135,23 @@ pub fn serve(req: &Request) -> Option<Response> {
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=0"),
     );
-    if let Ok(v) = HeaderValue::from_str(&etag) {
+    if let Ok(v) = HeaderValue::from_str(etag) {
         h.insert(header::ETAG, v);
     }
     if !not_modified && let Ok(v) = HeaderValue::from_str(&mime) {
         h.insert(header::CONTENT_TYPE, v);
     }
-    Some(res)
+    res
+}
+
+/// Percorso della richiesta decodificato e senza segmenti pericolosi ("..", ".", vuoti, "\\")
+pub fn safe_path(req: &Request) -> Option<String> {
+    let decoded = percent_decode(req.uri().path())?;
+    let key = decoded.trim_start_matches('/');
+    (!key
+        .split('/')
+        .any(|s| s == ".." || s == "." || s.is_empty() || s.contains('\\')))
+    .then(|| key.to_string())
 }
 
 #[cfg(test)]

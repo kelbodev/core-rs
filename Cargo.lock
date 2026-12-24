@@ -1383,6 +1383,7 @@ dependencies = [
  "base64",
  "hkdf",
  "http-body-util",
+ "mime_guess",
  "png",
  "rand",
  "rust-embed",
