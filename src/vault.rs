@@ -72,6 +72,16 @@ pub struct Vault {
     store: Arc<Store>,
     session: Mutex<Session>,
     throttle: Mutex<Throttle>,
+    hooks: std::sync::RwLock<Option<Arc<dyn Hooks>>>,
+    /// chiavi dei vault di file importati (`ctx.vault.openForeign`): restano nel core
+    foreign: Mutex<Vec<Key>>,
+}
+
+/// Le estensioni che usano il vault (`ctx.vault.register` in Kelbo 2): avvisate quando si blocca,
+/// e al reset danno i valori delle loro sezioni da scrivere insieme (segreti tolti)
+pub trait Hooks: Send + Sync {
+    fn locked(&self);
+    fn reset(&self, cfg: &crate::config::Cfg) -> Result<Map<String, Value>, ApiError>;
 }
 
 fn ok_state(state: &str) -> Value {
@@ -84,7 +94,17 @@ impl Vault {
             store,
             session: Mutex::default(),
             throttle: Mutex::default(),
+            hooks: std::sync::RwLock::new(None),
+            foreign: Mutex::default(),
         }
+    }
+
+    pub fn set_hooks(&self, h: Arc<dyn Hooks>) {
+        *self.hooks.write().expect("hooks") = Some(h);
+    }
+
+    fn hooks(&self) -> Option<Arc<dyn Hooks>> {
+        self.hooks.read().expect("hooks").clone()
     }
 
     fn err(&self, status: StatusCode, name: &str) -> ApiError {
@@ -109,8 +129,10 @@ impl Vault {
     }
 
     pub fn lock(&self) {
-        let mut s = self.session.lock().expect("sessione");
-        s.key = None;
+        let was_open = self.session.lock().expect("sessione").key.take().is_some();
+        if was_open && let Some(h) = self.hooks() {
+            h.locked();
+        }
     }
 
     // Chiave se il vault è sbloccato e non scaduto per inattività
@@ -289,12 +311,19 @@ impl Vault {
         Ok(json!({ "ok": true, "reencrypted": count }))
     }
 
-    /// Password dimenticata: il vault si cancella (i segreti delle estensioni li toglieranno loro, M3)
+    /// Password dimenticata: il vault si cancella, e le estensioni tolgono i loro segreti nella
+    /// stessa scrittura
     pub fn reset(&self, confirm: Option<&Value>) -> Result<Value, ApiError> {
         if confirm.and_then(Value::as_str) != Some("RESET") {
             return Err(self.err(StatusCode::BAD_REQUEST, "confirm_missing"));
         }
+        let hooks = self.hooks();
         self.store.update_with(true, |cfg| {
+            if let Some(h) = &hooks {
+                for (k, v) in h.reset(cfg)? {
+                    cfg.insert(k, v);
+                }
+            }
             cfg.insert("vault".into(), Value::Null);
             Ok(())
         })?;
@@ -330,6 +359,39 @@ impl Vault {
         let key = self.require_key()?;
         crypto::decrypt(&key, bx)
             .ok_or_else(|| self.err(StatusCode::BAD_REQUEST, "secret_unreadable"))
+    }
+
+    /// Vault di un file da importare: indice della chiave (che resta qui) o None se la password è
+    /// sbagliata, che conta come tentativo fallito
+    pub async fn open_foreign(
+        &self,
+        record: Value,
+        password: Option<Value>,
+    ) -> Result<Option<usize>, ApiError> {
+        if record.is_null() || !crypto::valid_record(&record) {
+            return Ok(None);
+        }
+        self.check_throttle()?;
+        let key = blocking(move || crypto::open(&record, password.as_ref()))
+            .await
+            .ok()
+            .flatten();
+        let Some(key) = key else {
+            self.register_failure();
+            return Ok(None);
+        };
+        let mut f = self.foreign.lock().expect("chiavi");
+        f.push(key);
+        Ok(Some(f.len() - 1))
+    }
+
+    pub fn foreign_decrypt(&self, handle: usize, bx: &Value) -> Result<String, ApiError> {
+        let key = self.foreign.lock().expect("chiavi").get(handle).cloned();
+        key.and_then(|k| crypto::decrypt(&k, bx)).ok_or_else(|| {
+            self.store
+                .errors
+                .internal("unsupported state or unable to authenticate data")
+        })
     }
 
     fn require_key(&self) -> Result<Key, ApiError> {

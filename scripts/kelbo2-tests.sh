@@ -1,6 +1,6 @@
 #!/bin/sh
 # Test di Kelbo 2 contro questo core: scripts/kelbo2-tests.sh <checkout di Kelbo 2> [file di test…]
-# Senza file: i test di Kelbo 2 che non usano estensioni, il confronto delle risposte con Kelbo 2
+# Senza file: i test di Kelbo 2 che passano già contro Kelbo 3 (gli altri arrivano con M3.3–M3.5), il confronto delle risposte con Kelbo 2
 # (tests/kelbo2/compare.js) e il vault incrociato (tests/kelbo2/vault.js). Prima: cargo build --release
 set -eu
 src=${1:?cartella di un checkout di Kelbo 2}
@@ -13,6 +13,8 @@ export KELBO_SERVER="$exe" KELBO2="$src"
 if [ $# -gt 0 ]; then
   cd "$src" && exec node --require "$here/tests/kelbo2/preload.js" --test "$@"
 fi
-(cd "$src" && node --require "$here/tests/kelbo2/preload.js" --test tests/security.test.js tests/pwa.test.js)
+(cd "$src" && node --require "$here/tests/kelbo2/preload.js" --test tests/security.test.js tests/pwa.test.js \
+  tests/extensions.test.js tests/config.test.js tests/layout.test.js tests/widgets.test.js \
+  tests/vault.test.js tests/events.test.js tests/themes.test.js tests/i18n.test.js)
 node "$here/tests/kelbo2/compare.js"
 node "$here/tests/kelbo2/vault.js"

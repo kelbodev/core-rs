@@ -1,4 +1,4 @@
 repository: kelbodev/kelbo
 version: 2.59.0
 commit: 83adac20a30185c61ed09d1d8bb820121c95cc81
-paths: public
+paths: public lib/errors.js lib/i18n.js lib/validate.js lib/system.js lib/ports.js lib/sse.js lib/semver.js

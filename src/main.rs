@@ -66,7 +66,8 @@ fn main() {
         rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("listener tokio");
             let st = state.clone();
-            tokio::task::spawn_blocking(move || st.extensions.load())
+            let home = settings.home_dir();
+            tokio::task::spawn_blocking(move || st.load_extensions(&home))
                 .await
                 .expect("estensioni");
             // stesse righe di Kelbo 2 (chi lo avvia, test compresi, aspetta "Estensioni:")
@@ -87,11 +88,15 @@ fn main() {
                     active.join(", ")
                 }
             );
+            let st = state.clone();
             let shutdown = async move {
                 tokio::select! {
                     _ = stop_rx => {}
                     _ = signal() => {}
                 }
+                // come Kelbo 2: ogni shutdown() delle estensioni (tunnel, processi) prima di uscire
+                let _ = tokio::task::spawn_blocking(move || st.shutdown()).await;
+                std::process::exit(0);
             };
             if let Err(e) = app::serve(listener, state, shutdown).await {
                 eprintln!("kelbo: {e}");

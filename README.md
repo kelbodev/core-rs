@@ -19,6 +19,19 @@ KELBO_PORT=3600 ./target/release/kelbo --headless   # server only
 
 `public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
 
+Extensions are read from `KELBO_EXTENSIONS_DIR` (built-in; default: `extensions` next to the executable) and `~/.kelbo/extensions` (installed), as in Kelbo 2. Those with a JavaScript backend need Node.js (`node` on the `PATH`, or `KELBO_NODE`): `node-host`, embedded in the executable too, runs them ([docs/NODE-HOST.md](docs/NODE-HOST.md)). `node-host/lib` comes from the same Kelbo 2 commit; `node-host/vendor/express.js` is Kelbo 2's Express in one file (`scripts/vendor-express.sh <checkout of Kelbo 2>`).
+
+## Tests
+
+```sh
+cargo test
+cargo build --release --no-default-features
+scripts/kelbo2-tests.sh <checkout of Kelbo 2>             # Kelbo 2's own tests against this core, and the comparisons
+scripts/kelbo2-tests.sh <checkout of Kelbo 2> tests/x.test.js
+```
+
+`scripts/kelbo2-tests.sh` runs Kelbo 2's test files unchanged against the Rust executable (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit), then sends the same requests to both versions (`tests/kelbo2/compare.js`) and opens the vault across them (`tests/kelbo2/vault.js`). The checkout needs `npm install`.
+
 ## License
 
 MIT, as Kelbo.

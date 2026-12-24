@@ -29,6 +29,8 @@ pub trait Backend: Send + Sync {
     /// Avvia il backend; `Ok` con quello che ha dichiarato (sezioni di config con le loro regole)
     fn start(&self, ext: &Ext) -> Result<Started, String>;
     fn stop(&self, code: &str);
+    /// l'estensione avviata è ancora accesa (servizi e provider solo di quelle attive)
+    fn state(&self, _code: &str, _ok: bool) {}
 }
 
 /// Quello che un backend avviato ha portato
@@ -96,6 +98,8 @@ pub struct Extensions {
     errors: Errors,
     notes: Notes,
     backend: RwLock<Option<Arc<dyn Backend>>>,
+    /// perché i backend non possono partire (Node.js mancante…)
+    unavailable: RwLock<String>,
     inner: Mutex<Inner>,
     /// copia dell'elenco per chi legge mentre un'estensione si avvia (tratti, rotte)
     snapshot: RwLock<Arc<Vec<Ext>>>,
@@ -192,9 +196,24 @@ impl Extensions {
             errors: Errors::core(),
             notes: Notes::default(),
             backend: RwLock::new(None),
+            unavailable: RwLock::new("node-host non disponibile".into()),
             inner: Mutex::new(Inner::default()),
             snapshot: RwLock::new(Arc::new(vec![])),
         }
+    }
+
+    pub fn set_unavailable(&self, why: &str) {
+        *self.unavailable.write().expect("motivo") = why.to_string();
+    }
+
+    /// Qualche estensione accesa e valida ha un backend (serve node-host)?
+    pub fn wants_backend(&self) -> bool {
+        let off = self.disabled_list();
+        self.discover().iter().any(|e| {
+            e.state != "disabled"
+                && !off.contains(&e.code().to_string())
+                && js::truthy(e.manifest.get("backend"))
+        })
     }
 
     pub fn set_backend(&self, b: Arc<dyn Backend>) {
@@ -471,7 +490,7 @@ impl Extensions {
                 self.publish(inner);
                 b.start(&inner.all[i])
             }
-            None => Err("node-host non disponibile".to_string()),
+            None => Err(self.unavailable.read().expect("motivo").clone()),
         };
         match result {
             Ok(started) => {

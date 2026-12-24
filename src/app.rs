@@ -28,6 +28,12 @@ pub struct AppState {
     pub tools: Tools,
     pub traits: Traits,
     pub extensions: Extensions,
+    /// node-host, se qualche estensione ha un backend JavaScript
+    pub host: std::sync::RwLock<Option<Arc<crate::host::Host>>>,
+    pub client: hyper_util::client::legacy::Client<
+        hyper_util::client::legacy::connect::HttpConnector,
+        axum::body::Body,
+    >,
 }
 
 impl AppState {
@@ -57,6 +63,11 @@ impl AppState {
             events: Events::default(),
             tools: Tools::default(),
             traits: Traits::default(),
+            host: std::sync::RwLock::new(None),
+            client: hyper_util::client::legacy::Client::builder(
+                hyper_util::rt::TokioExecutor::new(),
+            )
+            .build_http(),
         })
     }
 }
@@ -87,6 +98,14 @@ async fn fallback(
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .nest("/api/core", crate::routes::router())
+        .route(
+            "/api/ext/{*rest}",
+            axum::routing::any(
+                |axum::extract::State(s): axum::extract::State<Arc<AppState>>, req: Request| {
+                    crate::host::proxy(s, req)
+                },
+            ),
+        )
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn_with_state(
@@ -94,6 +113,35 @@ pub fn router(state: Arc<AppState>) -> Router {
             security::guard,
         ))
         .with_state(state)
+}
+
+impl AppState {
+    /// Avvia node-host se qualche estensione accesa ha un backend, poi le estensioni
+    pub fn load_extensions(self: &Arc<Self>, home: &std::path::Path) {
+        if self.extensions.wants_backend() {
+            match crate::host::Host::start(self, home) {
+                Ok(h) => {
+                    self.extensions
+                        .set_backend(Arc::new(crate::host::NodeBackend(h.clone())));
+                    self.vault.set_hooks(h.clone());
+                    *self.host.write().expect("host") = Some(h);
+                }
+                Err(e) => {
+                    eprintln!("[node-host] {e}");
+                    self.extensions.set_unavailable(&e);
+                }
+            }
+        }
+        self.extensions.load();
+    }
+
+    /// Kelbo si ferma: ogni `shutdown()` delle estensioni, poi node-host esce
+    pub fn shutdown(&self) {
+        self.extensions.shutdown();
+        if let Some(h) = self.host.write().expect("host").take() {
+            h.shutdown();
+        }
+    }
 }
 
 /// Il server fino a `shutdown`.

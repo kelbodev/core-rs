@@ -10,6 +10,7 @@ pub mod env;
 pub mod errors;
 pub mod events;
 pub mod extensions;
+pub mod host;
 pub mod i18n;
 pub mod js;
 pub mod layout;
