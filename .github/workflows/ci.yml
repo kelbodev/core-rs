@@ -22,3 +22,26 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo clippy --no-default-features --all-targets -- -D warnings
       - run: cargo test
+
+  # i test di Kelbo 2 contro questo core, alla versione di Kelbo 2 da cui viene public/
+  kelbo2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Commit di Kelbo 2 (KELBO2_SOURCE)
+        id: source
+        run: echo "commit=$(sed -n 's/^commit: //p' KELBO2_SOURCE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: kelbodev/kelbo
+          ref: ${{ steps.source.outputs.commit }}
+          path: kelbo2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: kelbo2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --no-default-features
+      - run: scripts/kelbo2-tests.sh kelbo2

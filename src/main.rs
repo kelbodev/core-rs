@@ -56,11 +56,12 @@ fn main() {
         .set_nonblocking(true)
         .expect("socket non bloccante");
 
+    let config = settings.config_path();
+    // stesse righe di Kelbo 2 (chi lo avvia, test compresi, aspetta "Estensioni:")
     println!("Kelbo {VERSION} → {url}");
-    if let Some(c) = &settings.config {
-        println!("Config: {}", c.display());
-    }
-    let state = app::AppState::new(settings.port);
+    println!("Config: {}", config.display());
+    println!("Estensioni: nessuna");
+    let state = app::AppState::new(settings.port, config);
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().expect("runtime tokio");

@@ -1,38 +1,52 @@
 //! Il server HTTP: sicurezza davanti a tutto, poi le API e i file del frontend (incorporati).
 
+use crate::config::Store;
 use crate::errors::Errors;
-use crate::{assets, security};
-use axum::Json;
+use crate::events::Events;
+use crate::projects::Traits;
+use crate::system::Tools;
+use crate::vault::Vault;
+use crate::{assets, config, layout, projects, security, vault};
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{Method, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::get;
-use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Corpo delle richieste fino a 16 MB, come Kelbo 2: l'Editor salva e manda ai language server
 /// file fino a 2 MB (6 volte tanto nel JSON nel caso peggiore).
 pub const BODY_LIMIT: usize = 16 * 1024 * 1024;
 
-#[derive(Debug)]
 pub struct AppState {
     pub port: u16,
     pub errors: Errors,
+    pub store: Arc<Store>,
+    pub vault: Vault,
+    pub events: Events,
+    pub tools: Tools,
+    pub traits: Traits,
 }
 
 impl AppState {
-    pub fn new(port: u16) -> Arc<Self> {
+    /// Sezioni del core nell'ordine di Kelbo 2 (quello di un config.json nuovo)
+    pub fn new(port: u16, config_path: PathBuf) -> Arc<Self> {
+        let store = Arc::new(Store::new(config_path, Errors::core()));
+        store.register("vault", vault::section());
+        store.register("extensions", config::extensions_section());
+        store.register("projectFolders", projects::folders_section());
+        store.register("projects", projects::projects_section());
+        store.register("layout", layout::section());
         Arc::new(AppState {
             port,
             errors: Errors::core(),
+            vault: Vault::new(store.clone()),
+            store,
+            events: Events::default(),
+            tools: Tools::default(),
+            traits: Traits::default(),
         })
     }
-}
-
-// GET /api/core/i18n/languages → { source, languages } (per ora le lingue del core)
-async fn languages() -> Json<Value> {
-    Json(json!({ "source": crate::errors::SOURCE_LANG, "languages": crate::i18n::languages() }))
 }
 
 // i file del frontend solo con GET e HEAD; il resto che nessuna rotta prende è 404, come Express
@@ -47,7 +61,7 @@ async fn fallback(req: Request) -> axum::response::Response {
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
-        .route("/api/core/i18n/languages", get(languages))
+        .nest("/api/core", crate::routes::router())
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn_with_state(

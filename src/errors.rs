@@ -78,7 +78,7 @@ fn replace_params(text: &str, params: &Map<String, Value>) -> String {
             {
                 let name = &after[..end];
                 match params.get(name) {
-                    Some(v) => out.push_str(&js_string(v)),
+                    Some(v) => out.push_str(&crate::js::string_of(v)),
                     None => out.push_str(&rest[start..start + end + 2]),
                 }
                 rest = &after[end + 1..];
@@ -93,16 +93,6 @@ fn replace_params(text: &str, params: &Map<String, Value>) -> String {
     out
 }
 
-fn js_string(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".into(),
-        Value::Array(a) => a.iter().map(js_string).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
-        other => other.to_string(),
-    }
-}
-
 /// Errore del core pronto da rispondere.
 #[derive(Debug, Clone)]
 pub struct ApiError {
@@ -110,17 +100,35 @@ pub struct ApiError {
     pub code: String,
     pub message: String,
     pub params: Map<String, Value>,
+    /// campi aggiunti alla risposta (es. retryAfter)
+    pub extra: Map<String, Value>,
+}
+
+impl ApiError {
+    pub fn with_extra(mut self, key: &str, value: Value) -> Self {
+        self.extra.insert(key.into(), value);
+        self
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let mut body = Map::new();
         body.insert("error".into(), Value::String(self.message));
-        body.insert("code".into(), Value::String(self.code));
+        if !self.code.is_empty() {
+            body.insert("code".into(), Value::String(self.code));
+        }
         if !self.params.is_empty() {
             body.insert("params".into(), Value::Object(self.params));
         }
-        (self.status, Json(Value::Object(body))).into_response()
+        // Retry-After dopo troppi tentativi (vault), come vaultCall di Kelbo 2
+        let retry: Option<String> = self.extra.get("retryAfter").map(crate::js::string_of);
+        body.extend(self.extra);
+        let mut res = (self.status, Json(Value::Object(body))).into_response();
+        if let Some(r) = retry.and_then(|r| axum::http::HeaderValue::from_str(&r).ok()) {
+            res.headers_mut().insert(axum::http::header::RETRY_AFTER, r);
+        }
+        res
     }
 }
 
@@ -157,7 +165,20 @@ impl Errors {
             code: format!("{}.{}", self.ns, name),
             message: self.message(name, &params),
             params,
+            extra: Map::new(),
         }
+    }
+
+    /// Configurazione non valida (400), come `error.config()` di Kelbo 2
+    pub fn config(&self, name: &str, params: Map<String, Value>) -> ApiError {
+        self.error(StatusCode::BAD_REQUEST, name, params)
+    }
+
+    /// 500 con il messaggio dell'errore (`core.internal`)
+    pub fn internal(&self, error: &str) -> ApiError {
+        let mut p = Map::new();
+        p.insert("error".into(), Value::String(error.into()));
+        self.error(StatusCode::INTERNAL_SERVER_ERROR, "internal", p)
     }
 
     pub fn simple(&self, status: StatusCode, name: &str) -> ApiError {

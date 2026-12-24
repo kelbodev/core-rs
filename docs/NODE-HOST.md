@@ -25,7 +25,7 @@ The core then proxies `/api/ext/<code>/*` of those extensions to `http://127.0.0
 |---|---|---|
 | `ctx.config.get(section)` | `config.get { section }` | cached in the host, invalidated by `config.changed` |
 | `ctx.config.set(section, value)` | `config.set { code, section, value }` | the core runs the section's rules (`validate`, `merge`) by calling back the host (`section.validate`), then writes `config.json` |
-| `ctx.vault.*` | `vault.status`, `vault.encrypt { code, value }`, `vault.decrypt { code, box }` | the key stays in the core; `423` errors come back with the core's code |
+| `ctx.vault.*` | `vault.status`, `vault.encrypt { code, value }`, `vault.decrypt { code, box }` | the key stays in the core; `423` errors come back with the core's code. `ctx.vault.register({ rekey })` is not forwarded: on a password change the core re-encrypts every `{ iv, tag, data }` of `config.json` itself; `reset` and `lock` are (core → host) |
 | `ctx.projects.list/get/folders/traitsOf` | `projects.list`, … | cached, invalidated by `projects.changed` |
 | `ctx.events.emit(type, data)` | notification `events.emit { code, type, data }` | |
 | `ctx.log.*` | stderr | |

@@ -8,7 +8,13 @@ use tower::ServiceExt;
 const PORT: u16 = 3555;
 
 async fn send(req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
-    let res = router(AppState::new(PORT)).oneshot(req).await.unwrap();
+    let res = router(AppState::new(
+        PORT,
+        std::env::temp_dir().join("kelbo-security-test.json"),
+    ))
+    .oneshot(req)
+    .await
+    .unwrap();
     let status = res.status();
     let headers = res.headers().clone();
     let body = res.into_body().collect().await.unwrap().to_bytes();

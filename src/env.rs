@@ -24,6 +24,30 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// Cartella di Kelbo: `KELBO_HOME`, poi ~/.kelbo (o ~/.devdock se c'è solo quella), come Kelbo 2
+    pub fn home_dir(&self) -> PathBuf {
+        if let Some(h) = &self.home {
+            return h.clone();
+        }
+        let user = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let (next, old) = (user.join(".kelbo"), user.join(".devdock"));
+        if next.is_dir() || !old.is_dir() {
+            next
+        } else {
+            old
+        }
+    }
+
+    /// `KELBO_CONFIG`, altrimenti `config.json` nella cartella di Kelbo (Kelbo 2 lo tiene nella sua
+    /// cartella d'installazione: l'installazione di Kelbo 3 lo sposta, M5)
+    pub fn config_path(&self) -> PathBuf {
+        self.config
+            .clone()
+            .unwrap_or_else(|| self.home_dir().join("config.json"))
+    }
+
     pub fn from_env() -> Self {
         Self::from(|k| std::env::var(k).ok())
     }

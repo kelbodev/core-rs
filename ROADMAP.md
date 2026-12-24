@@ -9,7 +9,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M1.1** Cargo workspace, `kelbo` executable: `KELBO_PORT`, `KELBO_CONFIG`, `KELBO_HOME` like Kelbo 2; `kelbo --version`
 - [x] **M1.2** `public/` of Kelbo 2 copied here (`scripts/sync-kelbo2.sh`, source in `KELBO2_SOURCE`) and served as it is: CSP and security headers, allowed `Host`, `Origin` / `Referer` check, JSON bodies only on `/api` writes; the 16 MB limit comes with the first JSON routes (M2)
 - [x] **M1.3** Error bodies `{ error, code, params }` with the core's catalogs (`public/core/i18n/*.json`, `{param}` and plurals as in Kelbo 2), `GET /api/core/i18n/languages` (core languages; the extensions' ones with M3)
-- [~] **M1.4** CI: build and `cargo test` on Linux, macOS, Windows; Kelbo 2's `testkit` able to start the Rust executable (`KELBO_SERVER`)
+- [x] **M1.4** CI: build and `cargo test` on Linux, macOS, Windows; the tests of Kelbo 2 run against the Rust executable without changing Kelbo 2 (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit, `scripts/kelbo2-tests.sh`)
 
 ## M1b — One executable with its own window
 
@@ -19,11 +19,11 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 ## M2 — Configuration, projects, vault, layout
 
-- [ ] **M2.1** `config.json` by sections (read, validate, write atomically), export and import with the boxes
-- [ ] **M2.2** Projects and folders (`/api/core/projects`, scan, import, traits)
-- [ ] **M2.3** Vault byte-compatible with Kelbo 2 (a vault created by 2.x opens in 3.0 and the other way round)
-- [ ] **M2.4** Layout (tabs, rail, positions, theme), `GET /api/core/system`, events stream `GET /api/core/events`
-- [ ] **M2.5** The core tests of Kelbo 2 that touch only these pass against the Rust core
+- [x] **M2.1** `config.json` by sections (read on every access, validated, written atomically one write at a time, same format and key order as `JSON.stringify(cfg, null, 2)`), export and import; JSON bodies as `express.json` (16 MB, strict, `{}` without a body)
+- [x] **M2.2** Projects and folders (`/api/core/projects`, scan, import, core traits; the extensions' traits and project links with M3)
+- [x] **M2.3** Vault byte-compatible with Kelbo 2: a vault created by 2.x opens in 3.0 and the other way round, also after a password change. Changing the password re-encrypts every `{ iv, tag, data }` in `config.json`, whichever section it is in (Kelbo 2 asks each extension; here no secret can stay on the old key, also of an extension that is not running)
+- [x] **M2.4** Layout (tabs, rail, positions, theme; the extensions in each position with M3), `GET /api/core/system`, events stream `GET /api/core/events`
+- [x] **M2.5** Against the Rust core: the tests of Kelbo 2 that use no extension (`security`, `pwa`), the same 57 requests sent to Kelbo 2 and to Kelbo 3 give the same answers and a byte-identical `config.json` (`tests/kelbo2/compare.js`), the vault opened and changed across the two (`tests/kelbo2/vault.js`); in CI at the commit of `KELBO2_SOURCE`. The other test files of Kelbo 2 need test extensions: they are the acceptance of M3
 
 ## M3 — node-host: the JavaScript extensions run
 
