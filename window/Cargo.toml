@@ -1,6 +1,6 @@
 [package]
 name = "kelbo-window"
-version = "3.0.0-alpha.2"
+version = "3.0.0-alpha.3"
 description = "Kelbo's window: the frontend in the system's web engine (wry/tao)"
 license = "Apache-2.0"
 repository = "https://github.com/kelbodev/core-rs"

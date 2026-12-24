@@ -1,6 +1,6 @@
 [package]
 name = "kelbo"
-version = "3.0.0-alpha.2"
+version = "3.0.0-alpha.3"
 description = "Kelbo, the local developer dashboard: core in Rust"
 license = "Apache-2.0"
 repository = "https://github.com/kelbodev/core-rs"
