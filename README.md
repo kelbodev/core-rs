@@ -15,6 +15,7 @@ cargo build --release
 ./target/release/kelbo --version
 KELBO_PORT=3600 ./target/release/kelbo              # window
 KELBO_PORT=3600 ./target/release/kelbo --headless   # server only
+KELBO_PORT=3600 ./target/release/kelbo mcp          # stdio bridge to the MCP server (Claude Desktop and similar clients)
 ```
 
 `public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.

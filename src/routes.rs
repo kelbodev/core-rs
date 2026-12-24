@@ -82,6 +82,15 @@ pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         // nessuna estensione ancora (M3): la shell parte vuota
         .route("/extensions", get(|State(s): S| async move { axum::Json(Value::Array(s.extensions.list())) }))
+        .route("/mcp", get(|State(s): S| async move { crate::mcp::panel(&s).map(axum::Json) }))
+        .route(
+            "/mcp/token",
+            post(|State(s): S| async move {
+                crate::mcp::regenerate_token(s.store.path())
+                    .map(|t| axum::Json(json!({ "token": t })))
+                    .map_err(|e| s.errors.internal(&e.to_string()))
+            }),
+        )
         .route("/i18n/languages", get(|State(s): S| async move { axum::Json(json!({ "source": crate::errors::SOURCE_LANG, "languages": crate::i18n::languages(&s.extensions.catalogs()) })) }))
         // progetti e cartelle della sidebar
         .route("/projects", get(list_projects).post(|State(s): S, JsonBody(b): JsonBody| async move { ok(projects::create_project(&s.store, &b)?) }))

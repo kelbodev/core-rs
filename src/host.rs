@@ -263,6 +263,7 @@ impl Host {
         let mut cmd = node_command();
         cmd.arg(dir.join("main.js"))
             .env("KELBO_HOST_SECRET", &secret)
+            .env("KELBO_HOST_PID", std::process::id().to_string())
             .env("KELBO_HOST_RPC", rpc_port.to_string())
             .env("KELBO_HOME", home)
             .stdin(Stdio::null())
@@ -343,6 +344,16 @@ impl Host {
 
     /// Chiamata con risposta (fino a 30 s). Si può usare anche da una richiesta di node-host.
     pub fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        self.call_for(method, params, TIMEOUT)
+    }
+
+    /// Come `call`, con un'attesa diversa (gli strumenti MCP possono durare minuti)
+    pub fn call_for(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, RpcError> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().expect("attese").insert(id, tx);
@@ -352,7 +363,7 @@ impl Host {
             self.pending.lock().expect("attese").remove(&id);
             return Err(e);
         }
-        let out = rx.recv_timeout(TIMEOUT);
+        let out = rx.recv_timeout(timeout);
         self.pending.lock().expect("attese").remove(&id);
         out.unwrap_or_else(|_| {
             Err(RpcError::channel(format!(

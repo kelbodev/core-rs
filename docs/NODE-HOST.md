@@ -22,6 +22,7 @@ The core starts `node-host` only when an enabled extension has a backend, with:
 | Environment | Meaning |
 |---|---|
 | `KELBO_HOST_RPC` | port on `127.0.0.1` where the core waits for the JSON-RPC connection |
+| `KELBO_HOST_PID` | the core's process id: `process.pid` in `node-host` is this one, as in Kelbo 2 where extensions run in Kelbo's process (Ports recognises Kelbo by it, language servers follow it as their parent). `node-host`'s own HTTP port is listed by Ports as a plain Node.js process; stopping it is a crash, and the host starts again |
 | `KELBO_HOST_SECRET` | random per start: sent back in the first message, and required in `X-Kelbo-Host` on every proxied request |
 | `KELBO_HOME` and the other `KELBO_*` | the same values as the core, so `ctx.dataDir()` and the extensions' own variables see the same folders |
 
@@ -65,7 +66,7 @@ Errors cross the channel as JSON-RPC errors with `data: { status, config, body }
 | `section.validate { code, key, value, cfg }`, `section.normalize { code, key, value }`, `section.merge { code, key, current, incoming }` | every write of `config.json` (validate) and import (normalize, merge) |
 | `trait.detect { code, id, dir }` | a project trait with `"detect": true` |
 | `ext.call { code, fn, args }` | `projectLinks(project)`, `running()` → `[{ key, params }]` |
-| `mcp.call { code, handler, args }` | an MCP client calls a tool of a JavaScript extension (M4) |
+| `mcp.call { code, handler, name, args }` → tool result | an MCP client calls a tool of a JavaScript extension: the answer is already the `tools/call` result (`toolResult` / `toolError` of Kelbo 2's `lib/mcp.js`: structured JSON and the same JSON as text, or `isError` with the API error body); up to 10 minutes |
 | `vault.reset { cfg }` → `{ section: value }` | the master password is reset: the extensions' `reset(cfg)`, written in the same write |
 | notification `vault.lock` | the vault was locked |
 | `host.shutdown` | Kelbo stops: every `shutdown()`, then the host exits |

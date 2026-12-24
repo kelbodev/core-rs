@@ -200,6 +200,18 @@ pub fn router(state: Arc<AppState>) -> Router {
                 },
             ),
         )
+        // server MCP per gli agenti (token bearer, nessuna richiesta da browser)
+        .route(
+            "/mcp",
+            axum::routing::any(
+                |axum::extract::State(s): axum::extract::State<Arc<AppState>>,
+                 method: axum::http::Method,
+                 headers: axum::http::HeaderMap,
+                 body: axum::body::Bytes| {
+                    crate::mcp::handle(s, method, headers, body)
+                },
+            ),
+        )
         .fallback(fallback)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(axum::middleware::from_fn_with_state(

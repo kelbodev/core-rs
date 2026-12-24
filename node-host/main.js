@@ -7,6 +7,10 @@ const http = require('http');
 
 // i log delle estensioni non devono mischiarsi con nient'altro: vanno tutti su stderr
 console.log = console.error;
+// In Kelbo 2 le estensioni girano nel processo di Kelbo: process.pid è quello che ascolta sulla
+// porta di Kelbo (Ports lo riconosce così), e i language server lo seguono come processo padre
+const KELBO_PID = Number(process.env.KELBO_HOST_PID);
+if (Number.isInteger(KELBO_PID) && KELBO_PID > 0) Object.defineProperty(process, 'pid', { value: KELBO_PID, configurable: true, enumerable: true });
 console.info = console.error;
 
 const express = require('./vendor/express');
@@ -203,10 +207,25 @@ rpc.on('ext.call', async ({ code, fn, args }) => {
   const out = await e.instance[fn](...(args || []));
   return (Array.isArray(out) ? out : []).filter(l => l && typeof l.key === 'string').map(l => ({ key: l.key, params: l.params || {} }));
 });
-rpc.on('mcp.call', ({ code, handler, args }) => {
+// Strumento MCP: il risultato già nella forma della risposta (toolResult / toolError di
+// lib/mcp.js di Kelbo 2: JSON strutturato e lo stesso JSON come testo, troncato)
+const MCP_MAX_TEXT = 20000;
+function toolResult(value) {
+  const data = value && typeof value === 'object' && !Array.isArray(value) ? value : { result: value };
+  let text = JSON.stringify(data, null, 2);
+  if (text.length > MCP_MAX_TEXT) text = text.slice(0, MCP_MAX_TEXT) + '\n… (truncated)';
+  return { content: [{ type: 'text', text }], structuredContent: data };
+}
+function toolError(err) {
+  const { ApiError, errorBody } = require('./lib/errors');
+  const body = err instanceof ApiError || err instanceof ConfigError || err?.code?.includes?.('.')
+    ? errorBody(err) : errorBody(coreError(500, 'internal', { error: err?.message || String(err) }));
+  return { isError: true, content: [{ type: 'text', text: `${body.code ? `[${body.code}] ` : ''}${body.error}` }], structuredContent: body };
+}
+rpc.on('mcp.call', async ({ code, handler, name, args }) => {
   const e = loaded.get(code);
-  if (typeof e?.mcp?.[handler] !== 'function') throw coreError(404, 'mcp_tool_unknown', { name: handler });
-  return e.mcp[handler](args || {});
+  if (typeof e?.mcp?.[handler] !== 'function') return toolError(coreError(404, 'mcp_tool_unknown', { name }));
+  try { return toolResult(await e.mcp[handler](args || {})); } catch (err) { return toolError(err); }
 });
 rpc.on('vault.lock', () => {
   for (const e of loaded.values()) { try { e.consumer?.lock?.(); } catch (err) { console.error(`[vault] ${e.code}:`, err.message); } }

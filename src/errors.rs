@@ -105,6 +105,20 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    /// Il corpo della risposta `{ error, code, params, … }` (errorBody di Kelbo 2)
+    pub fn body(&self) -> Value {
+        let mut body = Map::new();
+        body.insert("error".into(), Value::String(self.message.clone()));
+        if !self.code.is_empty() {
+            body.insert("code".into(), Value::String(self.code.clone()));
+        }
+        if !self.params.is_empty() {
+            body.insert("params".into(), Value::Object(self.params.clone()));
+        }
+        body.extend(self.extra.clone());
+        Value::Object(body)
+    }
+
     pub fn with_extra(mut self, key: &str, value: Value) -> Self {
         self.extra.insert(key.into(), value);
         self

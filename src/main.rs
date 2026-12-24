@@ -7,13 +7,19 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 const HELP: &str = "Uso: kelbo [--headless] [--version]
+       kelbo mcp
 
   --headless   solo il server: l'interfaccia si apre nel browser su http://localhost:<porta>
+  mcp          ponte stdio verso il server MCP di Kelbo (per Claude Desktop e simili)
 
 Variabili: KELBO_PORT (predefinita 3500), KELBO_CONFIG, KELBO_HOME, KELBO_HEADLESS=1";
 
 fn main() {
     let mut headless = env::flag("HEADLESS");
+    // `kelbo mcp`: ponte stdio verso il server MCP (Claude Desktop e simili)
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        std::process::exit(kelbo::mcp::bridge());
+    }
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--version" | "-V" => return println!("kelbo {VERSION}"),

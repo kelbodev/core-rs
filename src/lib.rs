@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod js;
 pub mod layout;
 pub mod manifest;
+pub mod mcp;
 pub mod projects;
 pub mod routes;
 pub mod security;
