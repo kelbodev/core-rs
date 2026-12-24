@@ -74,4 +74,4 @@ Errors cross the channel as JSON-RPC errors with `data: { status, config, body }
 
 - A call that takes too long (30 s) fails with a timeout on the side that made it; long work belongs to streams and processes, not to `ctx` calls.
 - If the core goes away, `node-host` stops every extension and exits.
-- `node-host` exiting or hanging: M3.4 (the core marks its extensions as failed, answers their routes with `502` and starts it again).
+- `node-host` exiting or crashing (its connection closes): the extensions with a backend, and those that depend on them, stop with the error `backend: node-host è terminato, riavvio in corso` (state `disabled`, shown in the Extensions panel); their routes answer `502`; the core starts `node-host` again after 1 s, then waits twice as long after every failed start (up to 30 s), and starts those extensions again. Their sections are unregistered meanwhile, so `config.json` stays writable.

@@ -130,6 +130,12 @@ pub async fn proxy(state: Arc<AppState>, req: axum::extract::Request) -> axum::r
         .map(|h| h.port.load(Ordering::SeqCst))
         .unwrap_or(0);
     let Some(host) = host.filter(|_| port != 0) else {
+        // node-host è caduto (si sta riavviando): le rotte delle sue estensioni non rispondono
+        if state.host_restarting.load(Ordering::SeqCst) {
+            let mut e = state.errors.internal("node-host non è attivo");
+            e.status = StatusCode::BAD_GATEWAY;
+            return e.into_response();
+        }
         return express_404(req.method().as_str(), req.uri().path());
     };
     let pq = req
@@ -169,6 +175,8 @@ pub struct Host {
     pub secret: String,
     child: Mutex<Option<Child>>,
     runtime: tokio::runtime::Handle,
+    /// fermato da Kelbo (non è un crash: niente riavvio)
+    stopping: std::sync::atomic::AtomicBool,
 }
 
 fn random_hex(n: usize) -> String {
@@ -243,7 +251,11 @@ fn node_command() -> Command {
 
 impl Host {
     /// Avvia node-host e aspetta che sia pronto (connesso e con il suo server HTTP)
-    pub fn start(state: &Arc<AppState>, home: &Path) -> Result<Arc<Host>, String> {
+    pub fn start(
+        state: &Arc<AppState>,
+        home: &Path,
+        runtime: tokio::runtime::Handle,
+    ) -> Result<Arc<Host>, String> {
         let dir = install(home).map_err(|e| format!("node-host: {e}"))?;
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         let rpc_port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -306,7 +318,8 @@ impl Host {
             port: AtomicU16::new(0),
             secret,
             child: Mutex::new(Some(child)),
-            runtime: tokio::runtime::Handle::current(),
+            runtime,
+            stopping: std::sync::atomic::AtomicBool::new(false),
         });
         let (ready_tx, ready_rx) = mpsc::channel::<()>();
         let h = host.clone();
@@ -389,6 +402,15 @@ impl Host {
         self.port.store(0, Ordering::SeqCst);
         for (_, tx) in self.pending.lock().expect("attese").drain() {
             let _ = tx.send(Err(RpcError::channel("node-host è terminato")));
+        }
+        if let Some(mut c) = self.child.lock().expect("processo").take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        if !self.stopping.load(Ordering::SeqCst)
+            && let Some(state) = self.state.upgrade()
+        {
+            state.host_lost();
         }
     }
 
@@ -478,6 +500,7 @@ impl Host {
 
     /// Ferma node-host (ogni `shutdown()` delle estensioni, poi esce)
     pub fn shutdown(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
         let _ = self.call("host.shutdown", json!({}));
         if let Some(mut c) = self.child.lock().expect("processo").take() {
             for _ in 0..50 {

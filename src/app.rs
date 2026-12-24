@@ -30,6 +30,9 @@ pub struct AppState {
     pub extensions: Extensions,
     /// node-host, se qualche estensione ha un backend JavaScript
     pub host: std::sync::RwLock<Option<Arc<crate::host::Host>>>,
+    /// node-host è caduto e si sta riavviando
+    pub host_restarting: std::sync::atomic::AtomicBool,
+    runtime: std::sync::OnceLock<(tokio::runtime::Handle, std::path::PathBuf)>,
     pub client: hyper_util::client::legacy::Client<
         hyper_util::client::legacy::connect::HttpConnector,
         axum::body::Body,
@@ -64,6 +67,8 @@ impl AppState {
             tools: Tools::default(),
             traits: Traits::default(),
             host: std::sync::RwLock::new(None),
+            host_restarting: std::sync::atomic::AtomicBool::new(false),
+            runtime: std::sync::OnceLock::new(),
             client: hyper_util::client::legacy::Client::builder(
                 hyper_util::rt::TokioExecutor::new(),
             )
@@ -207,14 +212,14 @@ pub fn router(state: Arc<AppState>) -> Router {
 impl AppState {
     /// Avvia node-host se qualche estensione accesa ha un backend, poi le estensioni
     pub fn load_extensions(self: &Arc<Self>, home: &std::path::Path) {
+        let _ = self
+            .runtime
+            .set((tokio::runtime::Handle::current(), home.to_path_buf()));
         if self.extensions.wants_backend() {
-            match crate::host::Host::start(self, home) {
-                Ok(h) => {
-                    self.extensions
-                        .set_backend(Arc::new(crate::host::NodeBackend(h.clone())));
-                    self.vault.set_hooks(h.clone());
-                    *self.host.write().expect("host") = Some(h);
-                }
+            match self.start_host() {
+                Ok(h) => self
+                    .extensions
+                    .set_backend(Arc::new(crate::host::NodeBackend(h))),
                 Err(e) => {
                     eprintln!("[node-host] {e}");
                     self.extensions.set_unavailable(&e);
@@ -222,6 +227,48 @@ impl AppState {
             }
         }
         self.extensions.load();
+    }
+
+    fn start_host(self: &Arc<Self>) -> Result<Arc<crate::host::Host>, String> {
+        let (rt, home) = self.runtime.get().ok_or("runtime")?.clone();
+        let h = crate::host::Host::start(self, &home, rt)?;
+        self.vault.set_hooks(h.clone());
+        *self.host.write().expect("host") = Some(h.clone());
+        Ok(h)
+    }
+
+    /// node-host è terminato da solo: estensioni ferme, poi node-host di nuovo con attese
+    /// crescenti (1 s, 2 s, 4 s… fino a 30 s) e le estensioni ripartono
+    pub fn host_lost(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering;
+        if self.host_restarting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        *self.host.write().expect("host") = None;
+        eprintln!("[node-host] terminato: riavvio");
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let codes = me
+                .extensions
+                .backends_lost("node-host è terminato, riavvio in corso");
+            let mut wait = std::time::Duration::from_secs(1);
+            loop {
+                std::thread::sleep(wait);
+                match me.start_host() {
+                    Ok(h) => {
+                        me.extensions
+                            .backends_back(Arc::new(crate::host::NodeBackend(h)), &codes);
+                        me.host_restarting.store(false, Ordering::SeqCst);
+                        eprintln!("[node-host] di nuovo attivo");
+                        return;
+                    }
+                    Err(e) => {
+                        eprintln!("[node-host] {e}");
+                        wait = (wait * 2).min(std::time::Duration::from_secs(30));
+                    }
+                }
+            }
+        });
     }
 
     /// Kelbo si ferma: ogni `shutdown()` delle estensioni, poi node-host esce

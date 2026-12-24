@@ -593,6 +593,11 @@ impl Extensions {
     /// (Ri)legge dal disco l'estensione `code` e la riavvia, con quelle che dipendono da lei.
     /// `Err(code)` se una coinvolta dichiara `"reloadable": false` (serve un riavvio di Kelbo)
     pub fn reload(&self, code: &str) -> Result<(), String> {
+        self.reload_with(code, false)
+    }
+
+    /// `force`: anche con `"reloadable": false` (node-host è caduto: è già tutto fermo)
+    fn reload_with(&self, code: &str, force: bool) -> Result<(), String> {
         let mut inner = self.inner.lock().expect("estensioni");
         let mut affected: Vec<String> = Vec::new();
         if inner.by_code.contains_key(code) {
@@ -606,7 +611,7 @@ impl Extensions {
         if let Some(b) = affected
             .iter()
             .map(|c| &inner.all[inner.by_code[c]])
-            .find(|e| e.started && e.manifest["reloadable"] == false)
+            .find(|e| !force && e.started && e.manifest["reloadable"] == false)
         {
             return Err(b.code().to_string());
         }
@@ -702,6 +707,34 @@ impl Extensions {
             .expect("estensioni")
             .by_code
             .contains_key(code)
+    }
+
+    /// node-host è caduto: le estensioni con un backend (e quelle che dipendono da loro) si
+    /// fermano con `why` come errore. Restituisce i loro codici, da riavviare dopo.
+    pub fn backends_lost(&self, why: &str) -> Vec<String> {
+        *self.backend.write().expect("backend") = None;
+        self.set_unavailable(why);
+        let codes: Vec<String> = self
+            .inner
+            .lock()
+            .expect("estensioni")
+            .all
+            .iter()
+            .filter(|e| e.started && e.backend.is_some())
+            .map(|e| e.code().to_string())
+            .collect();
+        for c in &codes {
+            let _ = self.reload_with(c, true);
+        }
+        codes
+    }
+
+    /// node-host di nuovo attivo: le estensioni fermate da `backends_lost` ripartono
+    pub fn backends_back(&self, b: Arc<dyn Backend>, codes: &[String]) {
+        self.set_backend(b);
+        for c in codes {
+            let _ = self.reload_with(c, true);
+        }
     }
 
     /// Le estensioni come sono adesso (copia)
