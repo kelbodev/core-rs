@@ -12,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use kelbo_ext::{Ctx, Extension, Project, Provider, ProviderEvent, Request};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 /// L'implementazione compilata per un codice, se c'è
@@ -532,7 +533,11 @@ pub async fn dispatch(
         }
         match matches(&crate::js::string(r.get("path")), sub) {
             Ok(Some(params)) => {
-                found = Some((crate::js::string(r.get("handler")), params));
+                found = Some((
+                    crate::js::string(r.get("handler")),
+                    params,
+                    r["stream"] == true,
+                ));
                 break;
             }
             Ok(None) => {}
@@ -548,7 +553,7 @@ pub async fn dispatch(
             }
         }
     }
-    let Some((handler, params)) = found else {
+    let Some((handler, params, stream)) = found else {
         return Ok(crate::host::express_404(method.as_str(), &path));
     };
     let q = query(req.uri().query());
@@ -561,6 +566,26 @@ pub async fn dispatch(
         query: q,
         body,
     };
+    if stream {
+        // `ctx.sse(res)`: lo stream si apre se il gestore torna senza errori
+        let (tx, rx) = tokio::sync::mpsc::channel(4096);
+        let sse = Arc::new(CoreSse {
+            tx,
+            closed: AtomicBool::new(false),
+        });
+        let out = tokio::task::spawn_blocking(move || {
+            running
+                .ext
+                .stream(&handler, &request, sse)
+                .map_err(|e| api_error(&running.errors, &e))
+        })
+        .await;
+        return Ok(match out {
+            Ok(Ok(())) => crate::events::sse_response(rx),
+            Ok(Err(e)) => e.into_response(),
+            Err(e) => state.errors.internal(&e.to_string()).into_response(),
+        });
+    }
     let out = tokio::task::spawn_blocking(move || {
         running
             .ext
@@ -576,6 +601,40 @@ pub async fn dispatch(
 }
 
 use axum::extract::FromRequest;
+
+/// Lo stream SSE di una rotta nativa: righe già pronte verso `events::sse_response`
+struct CoreSse {
+    tx: tokio::sync::mpsc::Sender<axum::body::Bytes>,
+    closed: AtomicBool,
+}
+
+impl CoreSse {
+    fn write(&self, b: axum::body::Bytes) -> bool {
+        use tokio::sync::mpsc::error::TrySendError;
+        match self.tx.try_send(b) {
+            Ok(()) => true,
+            // client lento: la riga si perde, lo stream resta
+            Err(TrySendError::Full(_)) => true,
+            Err(TrySendError::Closed(_)) => {
+                self.closed.store(true, Ordering::SeqCst);
+                false
+            }
+        }
+    }
+}
+
+impl kelbo_ext::Sse for CoreSse {
+    fn send(&self, kind: &str, data: Value) -> bool {
+        self.write(crate::events::sse_line(kind, &data))
+    }
+    fn comment(&self, text: &str) -> bool {
+        let text = text.replace(['\r', '\n'], " ");
+        self.write(axum::body::Bytes::from(format!(": {text}\n\n")))
+    }
+    fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst) || self.tx.is_closed()
+    }
+}
 
 // ---- strumenti MCP ----
 
