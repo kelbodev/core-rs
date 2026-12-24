@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.2] - 2026-12-24
+
+Second pre-release, to try the self-update from 3.0.0-alpha.1.
+
+- Licence: Apache-2.0, as Kelbo 2 (`LICENSE`, also in the release archives); `Cargo.toml` said MIT.
+- Closing the window stops Kelbo and everything it started, as decided for 3.0 (no tray icon); as a service the server stays up.
 - At the first start, with no `~/.kelbo/config.json` and no `KELBO_CONFIG`, Kelbo 3 copies Kelbo 2's `config.json` from `~/kelbo` (or `~/devdock`), so projects, tunnels, database connections and the master password are there; Kelbo 2's file is not touched.
 - `install.sh` gives the command that adds `~/.local/bin` to the `PATH` for fish and zsh.
 - [docs/MIGRATION.md](docs/MIGRATION.md): from Kelbo 2 to Kelbo 3.

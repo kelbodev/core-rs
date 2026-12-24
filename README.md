@@ -59,4 +59,4 @@ scripts/kelbo2-tests.sh <checkout of Kelbo 2> tests/x.test.js
 
 ## License
 
-MIT, as Kelbo.
+[Apache License 2.0](LICENSE), as Kelbo 2.
