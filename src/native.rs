@@ -19,13 +19,14 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
     match code {
         "env" => Some(kelbo_ext_env::create(ctx)),
         "tunnels" => Some(kelbo_ext_tunnels::create(ctx)),
+        "dashboard" => Some(kelbo_ext_dashboard::create(ctx)),
         _ => None,
     }
 }
 
 /// C'è un'implementazione compilata per questo codice?
 pub fn exists(code: &str) -> bool {
-    matches!(code, "env" | "tunnels")
+    matches!(code, "env" | "tunnels" | "dashboard")
 }
 
 /// Il manifest chiede un backend nativo
@@ -88,6 +89,9 @@ pub fn start(e: &Ext, app: Weak<AppState>) -> Result<(Running, Started), String>
         started
             .sections
             .insert(sec.key.clone(), section(code, &errors, sec));
+    }
+    if ext.has_project_links() {
+        started.has.insert("projectLinks".into());
     }
     if ext.has_running() {
         started.has.insert("running".into());
@@ -358,12 +362,20 @@ pub fn api_error(errors: &Errors, e: &kelbo_ext::Error) -> ApiError {
 
 /// `running()` delle estensioni native: `[{ code, key, params }]`
 pub fn running(state: &AppState, code: &str) -> Vec<Value> {
+    ext_call(state, code, "running", &Value::Null)
+}
+
+/// `running()` / `projectLinks(project)` di un'estensione nativa: `[{ code, key, params }]`
+pub fn ext_call(state: &AppState, code: &str, func: &str, args: &Value) -> Vec<Value> {
     let Some(r) = state.extensions.native(code) else {
         return vec![];
     };
-    r.ext
-        .running()
-        .into_iter()
+    let list = match func {
+        "running" => r.ext.running(),
+        "projectLinks" => r.ext.project_links(args.get(0).unwrap_or(&Value::Null)),
+        _ => vec![],
+    };
+    list.into_iter()
         .filter(|l| l["key"].is_string())
         .map(|l| json!({ "code": code, "key": l["key"], "params": if l["params"].is_object() { l["params"].clone() } else { json!({}) } }))
         .collect()

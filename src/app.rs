@@ -162,9 +162,7 @@ impl AppState {
                 continue;
             }
             if crate::native::wanted(&e.manifest) {
-                if func == "running" {
-                    out.extend(crate::native::running(self, e.code()));
-                }
+                out.extend(crate::native::ext_call(self, e.code(), func, &args));
                 continue;
             }
             let Some(host) = &host else { continue };

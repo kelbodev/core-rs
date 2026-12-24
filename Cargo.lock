@@ -521,7 +521,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1600,6 +1600,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kelbo-ext",
+ "kelbo-ext-dashboard",
  "kelbo-ext-env",
  "kelbo-ext-tunnels",
  "kelbo-window",
@@ -1624,7 +1625,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=9125f0342e662b87273122168d133b6c82539b1a#9125f0342e662b87273122168d133b6c82539b1a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=a003b5c5399c5e3a241d0c0475555a0462902312#a003b5c5399c5e3a241d0c0475555a0462902312"
 dependencies = [
  "getrandom 0.3.4",
  "regex",
@@ -1632,9 +1633,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelbo-ext-dashboard"
+version = "1.0.0"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=a003b5c5399c5e3a241d0c0475555a0462902312#a003b5c5399c5e3a241d0c0475555a0462902312"
+dependencies = [
+ "kelbo-ext",
+ "regex",
+]
+
+[[package]]
 name = "kelbo-ext-env"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=9125f0342e662b87273122168d133b6c82539b1a#9125f0342e662b87273122168d133b6c82539b1a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=a003b5c5399c5e3a241d0c0475555a0462902312#a003b5c5399c5e3a241d0c0475555a0462902312"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1644,7 +1654,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-tunnels"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=9125f0342e662b87273122168d133b6c82539b1a#9125f0342e662b87273122168d133b6c82539b1a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=a003b5c5399c5e3a241d0c0475555a0462902312#a003b5c5399c5e3a241d0c0475555a0462902312"
 dependencies = [
  "kelbo-ext",
  "libc",
