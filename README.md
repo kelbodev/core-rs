@@ -6,6 +6,24 @@ The core of [Kelbo](https://github.com/kelbodev/kelbo) — the local developer d
 
 One executable: `kelbo` opens its own window (the system's web engine, no browser), or with `--headless` runs only the server for a browser tab on `http://localhost:3500`.
 
+## Install
+
+From the GitHub releases (Linux, macOS, Windows; checked against `SHA256SUMS`), into `~/.kelbo/app` (`config.json` and the rest of `~/.kelbo` are not touched):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | sh                 # Linux, macOS
+curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | sh -s -- --service  # and start it at login
+```
+
+```powershell
+irm https://raw.githubusercontent.com/kelbodev/core-rs/main/install.ps1 | iex                     # Windows
+```
+
+Options: `--dir`, `--version vX.Y.Z`, `--service` (PowerShell: `-Dir`, `-Version`, `-Service`; also `KELBO_DIR`, `KELBO_VERSION`, `KELBO_SERVICE=1`). The command goes in `~/.local/bin` (Windows: the folder is added to the user's `PATH`). The release bundles the built-in extensions; those in JavaScript need Node.js.
+
+- **At login, without PM2**: `kelbo service install` (also `uninstall`, `status`, `print`) installs a user service with no administrator rights: a systemd user unit on Linux, a LaunchAgent on macOS, an entry in the user's `Run` key on Windows. The service runs `kelbo --service` (server only) with the `KELBO_PORT`, `KELBO_CONFIG`, `KELBO_HOME`, `KELBO_NODE`, `KELBO_EXTENSIONS_DIR` set when it was installed; `kelbo` then opens a window on it.
+- **Updates**: the Extensions panel shows a newer release (checked 15 s after start and once a day), its release notes, what a restart stops; *Update* downloads the archive for this system, checks it against `SHA256SUMS`, replaces the files of the release (the executable, `extensions/`, `RELEASE`) keeping the previous ones in `.previous` for *Previous version*, then restarts Kelbo: systemd and launchd start the service again, otherwise Kelbo starts itself again with the same arguments. A copy built locally (no `RELEASE` file next to the executable) is not updated.
+
 ## Build
 
 On Linux the window needs WebKitGTK (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`); `cargo build --no-default-features` builds the server only.
@@ -17,9 +35,12 @@ KELBO_PORT=3600 ./target/release/kelbo              # window
 KELBO_PORT=3600 ./target/release/kelbo --headless   # server only
 KELBO_PORT=3600 ./target/release/kelbo mcp          # stdio bridge to the MCP server (Claude Desktop and similar clients)
 ./target/release/kelbo ext list                     # extensions; also install <url|code>, update, remove, check
+./target/release/kelbo service print                # the user service kelbo service install would write
 ```
 
-`public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
+`public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`, with Kelbo 3's own changes on top (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#keeping-up-with-kelbo-2)).
+
+A tag `v3.x.y` (the version in `Cargo.toml`) starts `.github/workflows/release.yml`: executables for `x86_64`/`aarch64` Linux, `x86_64`/`aarch64` macOS and `x86_64` Windows, each archive with the built-in extensions (for now Kelbo 2's at the `KELBO2_SOURCE` commit, with their npm dependencies) and a `RELEASE` file, and `SHA256SUMS`; the notes come from the version's section of `CHANGELOG.md`. A tag with `-` (`v3.0.0-beta.1`) is a pre-release, offered as an update only to pre-release versions.
 
 Extensions are read from `KELBO_EXTENSIONS_DIR` (built-in; default: `extensions` next to the executable) and `~/.kelbo/extensions` (installed), as in Kelbo 2. Those with a JavaScript backend need Node.js (`node` on the `PATH`, or `KELBO_NODE`): `node-host`, embedded in the executable too, runs them ([docs/NODE-HOST.md](docs/NODE-HOST.md)). `node-host/lib` comes from the same Kelbo 2 commit; `node-host/vendor/express.js` is Kelbo 2's Express in one file (`scripts/vendor-express.sh <checkout of Kelbo 2>`).
 
@@ -32,7 +53,7 @@ scripts/kelbo2-tests.sh <checkout of Kelbo 2>             # Kelbo 2's own tests 
 scripts/kelbo2-tests.sh <checkout of Kelbo 2> tests/x.test.js
 ```
 
-`scripts/kelbo2-tests.sh` runs Kelbo 2's test files unchanged against the Rust executable (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit), runs `tests/kelbo2/kelbo3.test.js` for what Kelbo 3 does differently on purpose (`kelbo mcp`, `kelbo ext`: the executable itself instead of Kelbo 2's Node.js scripts), then sends the same requests to both versions (`tests/kelbo2/compare.js`) and opens the vault across them (`tests/kelbo2/vault.js`). The checkout needs `npm install`.
+`scripts/kelbo2-tests.sh` runs Kelbo 2's test files unchanged against the Rust executable (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit), runs `tests/kelbo2/kelbo3.test.js` for what Kelbo 3 does differently on purpose (`kelbo mcp`, `kelbo ext`: the executable itself instead of Kelbo 2's Node.js scripts; updating from releases against a local fake of the GitHub API, `kelbo service print`), then sends the same requests to both versions (`tests/kelbo2/compare.js`) and opens the vault across them (`tests/kelbo2/vault.js`). The checkout needs `npm install`.
 
 ## License
 
