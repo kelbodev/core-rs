@@ -7,11 +7,13 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 const HELP: &str = "Uso: kelbo [--headless] [--version]
+       kelbo open [--port <porta>]
        kelbo service install | uninstall | status | print
        kelbo ext list | install <url|codice> | update <codice> | remove <codice> | check
        kelbo mcp
 
   --headless   solo il server: l'interfaccia si apre nel browser su http://localhost:<porta>
+  open         solo la finestra, su un Kelbo già attivo (es. da Windows su Kelbo dentro WSL)
   service      avvio all'accesso come servizio dell'utente, senza PM2 (kelbo service per i dettagli)
   ext          estensioni installate (kelbo ext per i dettagli)
   mcp          ponte stdio verso il server MCP di Kelbo (per Claude Desktop e simili)
@@ -28,6 +30,11 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("service") {
         let args: Vec<String> = std::env::args().skip(2).collect();
         std::process::exit(kelbo::service::main(&args));
+    }
+    // `kelbo open`: solo la finestra, su un Kelbo già attivo (mai un server)
+    if std::env::args().nth(1).as_deref() == Some("open") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(open(&args));
     }
     // `kelbo ext …`: estensioni installate dalla riga di comando
     if std::env::args().nth(1).as_deref() == Some("ext") {
@@ -86,7 +93,11 @@ fn main() {
                     std::process::exit(1);
                 }
                 println!("Kelbo è già attivo su {url}: apro la finestra");
-                return kelbo_window::run(&url, || {});
+                if !kelbo_window::run(&url, || {}) {
+                    eprintln!("kelbo: finestra non disponibile; l'interfaccia è su {url}");
+                    std::process::exit(1);
+                }
+                return;
             }
             eprintln!("kelbo: porta {} non disponibile: {e}", settings.port);
             std::process::exit(1);
@@ -159,11 +170,70 @@ fn main() {
         let _ = server.join();
         return;
     }
-    // la finestra gira sul thread principale (obbligatorio su macOS); chiusa la finestra, Kelbo esce
-    kelbo_window::run(&url, move || {
-        let _ = stop_tx.send(());
-        let _ = server.join();
+    // la finestra gira sul thread principale (obbligatorio su macOS); chiusa la finestra, Kelbo
+    // esce dopo lo shutdown() delle estensioni. Su Linux, se la finestra non si apre (manca
+    // WebKitGTK), Kelbo resta il server
+    // il canale di stop resta qui: se la finestra non si apre, la chiusura passata a run() viene
+    // buttata via e un canale chiuso fermerebbe il server
+    let stop = std::sync::Arc::new(std::sync::Mutex::new(Some(stop_tx)));
+    let sender = stop.clone();
+    let server = std::sync::Arc::new(std::sync::Mutex::new(Some(server)));
+    let joined = server.clone();
+    let closed = kelbo_window::run(&url, move || {
+        if let Some(tx) = sender.lock().ok().and_then(|mut s| s.take()) {
+            let _ = tx.send(());
+        }
+        if let Some(h) = joined.lock().ok().and_then(|mut s| s.take()) {
+            let _ = h.join();
+        }
     });
+    if !closed {
+        eprintln!("kelbo: finestra non disponibile, solo il server: l'interfaccia è su {url}");
+    }
+    let handle = server.lock().ok().and_then(|mut s| s.take());
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
+    drop(stop);
+}
+
+// `kelbo open [--port N]`: la finestra su un Kelbo già attivo su questo computer (127.0.0.1).
+// Da Windows apre Kelbo che gira dentro WSL: WSL2 porta le sue porte su localhost di Windows
+fn open(args: &[String]) -> i32 {
+    let mut port = env::Settings::from_env().port;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match (a.as_str(), it.next()) {
+            ("--port", Some(p)) => match p.parse::<u16>() {
+                Ok(p) if p > 0 => port = p,
+                _ => {
+                    eprintln!("kelbo open: porta non valida: {p}");
+                    return 2;
+                }
+            },
+            _ => {
+                eprintln!("Uso: kelbo open [--port <porta>]");
+                return 2;
+            }
+        }
+    }
+    let url = format!("http://127.0.0.1:{port}/");
+    if !is_kelbo(port) {
+        eprintln!("kelbo open: nessun Kelbo su {url} (avvialo con kelbo, o kelbo service install)");
+        return 1;
+    }
+    if !kelbo_window::available() {
+        eprintln!(
+            "kelbo open: nessuno schermo (o finestra non inclusa in questa build); l'interfaccia è su {url}"
+        );
+        return 1;
+    }
+    if kelbo_window::run(&url, || {}) {
+        0
+    } else {
+        eprintln!("kelbo open: finestra non disponibile; l'interfaccia è su {url}");
+        1
+    }
 }
 
 // Rilanciato dal riavvio (`KELBO_RESTART_OF`): la porta si libera appena il Kelbo di prima esce
@@ -232,5 +302,7 @@ mod kelbo_window {
     pub fn available() -> bool {
         false
     }
-    pub fn run(_url: &str, _on_close: impl FnOnce()) {}
+    pub fn run(_url: &str, _on_close: impl FnOnce()) -> bool {
+        false
+    }
 }

@@ -5,7 +5,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { execFile, execFileSync } = require('child_process');
+const { execFile, execFileSync, spawnSync } = require('child_process');
 const K2 = process.env.KELBO2;
 const EXE = process.env.KELBO_SERVER;
 const k2 = m => require(require.resolve(m, { paths: [K2] }));
@@ -154,6 +154,7 @@ test('aggiornamento dalle release: controllo, novità, checksum, sostituzione, r
   fs.copyFileSync(EXE, path.join(work, name, 'kelbo'));
   fs.writeFileSync(path.join(work, name, 'RELEASE'), JSON.stringify({ version: '3.9.0', target }));
   fs.writeFileSync(path.join(work, name, 'extensions', 'nuova.txt'), 'x');
+  fs.writeFileSync(path.join(work, name, 'kelbo-window'), 'finestra 3.9.0'); // la finestra su Linux
   execFileSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: work });
   const archive = fs.readFileSync(path.join(work, `${name}.tar.gz`));
   let sums = `${'0'.repeat(64)}  ${name}.tar.gz\n`;
@@ -206,6 +207,7 @@ test('aggiornamento dalle release: controllo, novità, checksum, sostituzione, r
     assert.ok(fs.existsSync(path.join(app, 'extensions', 'nuova.txt')));
     assert.ok(!fs.existsSync(path.join(app, 'extensions', 'vecchia.txt')));
     assert.equal(fs.readFileSync(path.join(app, 'altro.txt'), 'utf8'), 'resta');
+    assert.equal(fs.readFileSync(path.join(app, 'kelbo-window'), 'utf8'), 'finestra 3.9.0');
     assert.ok(!fs.existsSync(path.join(app, '.staging')));
     assert.equal((await call(port, 'GET', '/api/core/update')).json.previous, current);
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'self-update.json'))).previous.version, current);
@@ -215,6 +217,7 @@ test('aggiornamento dalle release: controllo, novità, checksum, sostituzione, r
     assert.deepEqual(r.events.at(-1), { type: 'done', data: { from: current, to: current, restart: info.restart } });
     assert.equal(JSON.parse(fs.readFileSync(path.join(app, 'RELEASE'))).version, current);
     assert.ok(fs.existsSync(path.join(app, 'extensions', 'vecchia.txt')));
+    assert.ok(!fs.existsSync(path.join(app, 'kelbo-window'))); // la versione di prima non l'aveva
     assert.equal((await call(port, 'GET', '/api/core/update')).json.previous, null);
     assert.equal((await call(port, 'POST', '/api/core/update/rollback', {})).events.at(-1).data.code, 'core.update_no_previous');
 
@@ -264,4 +267,23 @@ test('primo avvio accanto a Kelbo 2: config.json di ~/kelbo copiato in ~/.kelbo,
   try {
     assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['p']);
   } finally { again.kill(); await new Promise(r => again.once('exit', r)); }
+});
+
+const portOpen = port => new Promise(resolve => {
+  const s = require('net').connect({ host: '127.0.0.1', port }, () => { s.destroy(); resolve(true); });
+  s.on('error', () => resolve(false));
+});
+
+test('kelbo open: solo la finestra su un Kelbo già attivo, mai un server', async () => {
+  const port = await freePort();
+  const run = args => spawnSync(EXE, ['open', ...args], { env: { PATH: process.env.PATH, HOME: tmpDir('rs-open-'), KELBO_PORT: String(port) }, encoding: 'utf8' });
+  // nessun Kelbo sulla porta: errore, e sulla porta non parte niente
+  let r = run([]);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stderr, new RegExp(`nessun Kelbo su http://127\\.0\\.0\\.1:${port}/`));
+  assert.equal(await portOpen(port), false);
+  r = run(['--port', '0']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /porta non valida/);
+  assert.equal(run(['--altro']).status, 2);
 });

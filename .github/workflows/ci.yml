@@ -18,10 +18,17 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --no-default-features --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo test --workspace
+      # su Linux kelbo non dipende da WebKitGTK (la finestra è kelbo-window)
+      - name: kelbo senza WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release -p kelbo
+          ! ldd target/release/kelbo | grep -E 'webkit|gtk'
+          target/release/kelbo --version
 
   # i test di Kelbo 2 contro questo core, alla versione di Kelbo 2 da cui viene public/
   kelbo2:

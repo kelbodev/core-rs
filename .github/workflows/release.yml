@@ -70,7 +70,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
+      # su Linux anche kelbo-window (la finestra, collegata a WebKitGTK); sugli altri sistemi la
+      # finestra è dentro kelbo
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p kelbo
+      - if: runner.os == 'Linux'
+        run: cargo build --release --locked --target ${{ matrix.target }} -p kelbo-window
       - uses: actions/download-artifact@v4
         with:
           name: extensions
@@ -82,6 +86,10 @@ jobs:
           mkdir "$name"
           exe=kelbo; [ "$RUNNER_OS" = Windows ] && exe=kelbo.exe
           cp "target/${{ matrix.target }}/release/$exe" "$name/"
+          if [ "$RUNNER_OS" = Linux ]; then
+            cp "target/${{ matrix.target }}/release/kelbo-window" "$name/"
+            ! ldd "$name/kelbo" | grep -E 'webkit|gtk'
+          fi
           cp -R extensions "$name/extensions"
           cp README.md LICENSE "$name/"
           printf '{"version":"%s","target":"%s"}\n' "${GITHUB_REF_NAME#v}" "${{ matrix.target }}" > "$name/RELEASE"

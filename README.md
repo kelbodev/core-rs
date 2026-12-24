@@ -4,7 +4,7 @@ The core of [Kelbo](https://github.com/kelbodev/kelbo) — the local developer d
 
 **Status: pre-release (`3.0.0-alpha`).** It runs Kelbo 2's frontend and extensions and passes Kelbo 2's test suite; Kelbo 2 (Node.js) is still the version to rely on until 3.0.0. Coming from Kelbo 2: [docs/MIGRATION.md](docs/MIGRATION.md). See also [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-One executable: `kelbo` opens its own window (the system's web engine, no browser), or with `--headless` runs only the server for a browser tab on `http://localhost:3500`.
+One executable: `kelbo` opens its own window (the system's web engine, no browser), or with `--headless` runs only the server for a browser tab on `http://localhost:3500`. `kelbo open` opens only the window, on a Kelbo already running (for example from Windows on Kelbo inside WSL). On Linux the window is the separate executable `kelbo-window`, next to `kelbo`, so `kelbo` starts without WebKitGTK too (as the server).
 
 ## Install
 
@@ -28,7 +28,7 @@ Options: `--dir`, `--version vX.Y.Z`, `--service` (PowerShell: `-Dir`, `-Version
 
 ## Build
 
-On Linux the window needs WebKitGTK (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`); `cargo build --no-default-features` builds the server only.
+The repository is a Cargo workspace: `kelbo` and `window/` (`kelbo-window`, the window through wry/tao). On Linux the window needs WebKitGTK to build and to open (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`); `cargo build --release --workspace` builds both executables, `kelbo` itself is not linked to WebKitGTK. `cargo build --no-default-features` builds the server only.
 
 ```sh
 cargo build --release

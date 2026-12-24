@@ -4,6 +4,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- Linux: the window is the separate executable `kelbo-window`, next to `kelbo` in the archive. `kelbo` is no longer linked to WebKitGTK: without it (WSL without WSLg, servers) it starts as the server and says so, instead of not starting at all. Updating from 3.0.0-alpha.2 does not bring `kelbo-window` (that version's updater swaps only the files it knows): run `install.sh` again for the window.
+- `kelbo open [--port N]`: only the window, on a Kelbo already running, never a server; from Windows it opens Kelbo running inside WSL. WSL setups in [docs/MIGRATION.md](docs/MIGRATION.md).
+
 - The built-in extensions come from [extensions-rs](https://github.com/kelbodev/extensions-rs) (commit in `EXTENSIONS_SOURCE`), where they were moved from Kelbo 2.59.0 unchanged; the release archives carry the same files as before.
 - `db-mysql` (from extensions-rs): MySQL 8 users with `caching_sha2_password` connect without TLS again. 3.0.0-alpha.2 bundled mysql2 3.27, which no longer asks the server for its RSA key by default, so the login failed until the server had the password cached; Kelbo 2, with mysql2 3.24, did not have the problem.
 

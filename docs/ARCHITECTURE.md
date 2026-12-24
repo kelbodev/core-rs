@@ -18,7 +18,7 @@ Because the API is the same, **the Kelbo 2 test suite is the acceptance test of 
 ## Processes
 
 ```
-window (wry) or browser ──HTTP──▶ kelbo (Rust)
+window (wry; kelbo-window on Linux) or browser ──HTTP──▶ kelbo (Rust)
                    ├─ /api/core, /mcp, static files, config, vault, projects, events, MCP server
                    ├─ /api/ext/<code> of a Rust extension ──▶ in-process (later)
                    └─ /api/ext/<code> of a JS extension ──HTTP (reverse proxy)──▶ node-host (Node.js)
@@ -63,10 +63,10 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 `kelbo` opens its own window: the same frontend in the web engine of the system (WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) through `wry`/`tao`, so no browser is opened and no Chromium is shipped. The window loads `http://127.0.0.1:<port>/` like a browser would: the HTTP server, on `127.0.0.1` only, is still there for the MCP server of the agents and the integration tests.
 
 - `--headless` (or `KELBO_HEADLESS=1`): server only, for tests and for running as a service; without a display (no `DISPLAY` / `WAYLAND_DISPLAY` on Linux) Kelbo falls back to it by itself.
-- A second `kelbo` started while one is running on the same port opens a window on the running one (Kelbo 2 or 3) instead of failing.
+- A second `kelbo` started while one is running on the same port opens a window on the running one (Kelbo 2 or 3) instead of failing. `kelbo open [--port N]` does only that, and never starts a server: from Windows it opens the window on a Kelbo running inside WSL (WSL2 forwards its ports to the Windows `localhost`).
 - Links outside Kelbo open in the system browser (only `http`, `https`, `mailto`, passed as an argument, never through a shell); downloads (configuration export…) go to the Downloads folder.
 - Closing the window stops Kelbo, and a stop signal closes the window: every extension's `shutdown()` runs, so tunnels, processes and mock servers stop with it (decided for 3.0: no tray icon keeping Kelbo alive). Run as a service (`kelbo service install`), the server stays up and closing the window closes only the window.
-- Linux needs WebKitGTK installed (`libwebkit2gtk-4.1`); it cannot be bundled. A build without the `window` feature is server only.
+- The window is the crate `window/` (`kelbo-window`). On macOS and Windows it runs inside `kelbo`. On Linux it is a separate executable, `kelbo-window <url>`, started by `kelbo`: WebKitGTK (`libwebkit2gtk-4.1`, which cannot be bundled) is needed only by it, so `kelbo` starts without it too (WSL without WSLg, servers, CI) and stays the server when the window cannot open, saying so. `kelbo-window` opens only `http://127.0.0.1:<port>/` or `localhost`, exits with 0 when the user closes it (then `kelbo` stops) and closes itself when `kelbo` exits, even when killed (end of its stdin, which `kelbo` holds). A build without the `window` feature is server only.
 
 ## Native interface (direction)
 

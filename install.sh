@@ -89,7 +89,7 @@ tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
 
 # solo i file della release: il resto della cartella resta com'è
 mkdir -p "$dir"
-for f in kelbo extensions RELEASE README.md LICENSE; do
+for f in kelbo kelbo-window extensions RELEASE README.md LICENSE; do
   if [ -e "$tmp/$name/$f" ]; then
     rm -rf "${dir:?}/$f.new"
     mv "$tmp/$name/$f" "$dir/$f.new"
@@ -112,7 +112,10 @@ case ":$PATH:" in
 esac
 
 if [ "$os" = unknown-linux-gnu ] && ! (ldconfig -p 2>/dev/null | grep -q libwebkit2gtk-4.1); then
-  say "Per la finestra di Kelbo serve WebKitGTK (Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0; Fedora: sudo dnf install webkit2gtk4.1); senza, Kelbo gira come server (kelbo --headless)"
+  say "Per la finestra di Kelbo serve WebKitGTK (Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0; Fedora: sudo dnf install webkit2gtk4.1); senza, Kelbo gira come server e l'interfaccia è nel browser"
+fi
+if [ -n "${WSL_DISTRO_NAME:-}" ]; then
+  say "WSL: con Kelbo anche su Windows, \"kelbo open\" da Windows apre la finestra su questo Kelbo (http://localhost:3500)"
 fi
 if ! command -v node >/dev/null 2>&1; then
   say "Node.js non trovato: serve per le estensioni in JavaScript (quelle incluse comprese)"

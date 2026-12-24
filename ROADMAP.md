@@ -15,7 +15,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 - [x] **M1b.1** Frontend embedded in the executable (`rust-embed`), catalogs and languages read from it
 - [x] **M1b.2** Own window (`wry`/`tao`, feature `window`, default on): `--headless`, fallback without a display, window on an already running Kelbo, external links in the system browser, downloads in Downloads, stop signal closes the window
-- [ ] **M1b.3** Window size and position remembered; tray icon and what closing the window does (decided with M5)
+- [ ] **M1b.3** Window size and position remembered (closing the window stops Kelbo, no tray icon: decided for 3.0)
 
 ## M2 — Configuration, projects, vault, layout
 
@@ -44,6 +44,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated: `.github/workflows/release.yml` (four targets: Linux x86_64 and aarch64, macOS on Apple Silicon, Windows x86_64; built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`. First published with `v3.0.0-alpha.1` (installed on macOS with `install.sh`); the build for Intel Macs was dropped afterwards
 - [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started). Done: [docs/MIGRATION.md](docs/MIGRATION.md), `CHANGELOG.md`, README status; Kelbo 2's `config.json` copied at the first start (it lives in Kelbo 2's folder, Kelbo 3's in `~/.kelbo`). Open: closed when 3.0.0 is released
 - [x] **M5.3** Built-in extensions moved to [extensions-rs](https://github.com/kelbodev/extensions-rs): the nine of Kelbo 2.59.0 as they are, with their tests running against Kelbo 3 (`testkit.js`) and in CI against the latest release; the release workflow bundles the commit in `EXTENSIONS_SOURCE` instead of Kelbo 2's `extensions/`
+- [x] **M5.4** Linux without WebKitGTK: the window is the separate executable `kelbo-window`, so `kelbo` starts as the server where WebKitGTK is missing (WSL without WSLg, servers, CI); `kelbo open` opens only the window on a Kelbo already running (Windows on Kelbo in WSL); WSL in [docs/MIGRATION.md](docs/MIGRATION.md)
 
 ## After 3.0.0: native interface
 

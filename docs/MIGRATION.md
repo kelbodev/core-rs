@@ -37,6 +37,15 @@ kelbo service install
 
 To try Kelbo 3 while Kelbo 2 keeps running, use another port: `KELBO_PORT=3600 kelbo`.
 
+## Windows with WSL
+
+Kelbo 2 ran inside WSL, with the projects, shells, `ssh` and `~/.ssh/config` of Linux, and was opened from a Windows browser. Kelbo 3 works the same way, and adds its own window:
+
+- **Server in WSL, window from Windows** (recommended). In WSL: `install.sh`, then `kelbo service install` (systemd must be on in WSL: `[boot]` `systemd=true` in `/etc/wsl.conf`). On Windows: `install.ps1`, then `kelbo open`, which opens the Windows window (WebView2) on `http://127.0.0.1:3500/`, served from WSL, and never starts a Kelbo of its own. Closing that window does not stop Kelbo in WSL.
+- **Everything in WSL.** With WSLg (Windows 11) `kelbo` in WSL opens its window like any Linux app, once WebKitGTK is installed (`sudo apt install libwebkit2gtk-4.1-0`). Without WSLg or WebKitGTK it runs as the server, and the interface is in the Windows browser on `http://localhost:3500`.
+
+A Kelbo for Windows does not run the commands of projects inside WSL (`\\wsl$\…`): npm, git and ssh would be the Windows ones. Projects in WSL go with a Kelbo in WSL.
+
 ## 5. MCP (Claude Desktop and other agents)
 
 The stdio bridge is now the executable itself: `kelbo mcp` instead of `node bin/kelbo-mcp.js`. Copy the new entry from the *MCP server* button in the header of Kelbo 3 into the agent's configuration. The token file stays next to `config.json` (`.kelbo-mcp-token`); since Kelbo 3's `config.json` is in `~/.kelbo`, it has its own token, and the bridge reads it by itself.

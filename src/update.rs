@@ -24,7 +24,15 @@ pub const RELEASES_API: &str = "https://api.github.com/repos/kelbodev/core-rs";
 const RELEASES_TTL: Duration = Duration::from_secs(600);
 const ARCHIVE_LIMIT: u64 = 500 * 1024 * 1024;
 /// I file di una release: tutto il resto della cartella (config, log…) non si tocca
-const MANAGED: &[&str] = &[EXE, "extensions", "RELEASE", "README.md", "LICENSE"];
+// kelbo-window: la finestra su Linux (non c'è sugli altri sistemi)
+const MANAGED: &[&str] = &[
+    EXE,
+    "kelbo-window",
+    "extensions",
+    "RELEASE",
+    "README.md",
+    "LICENSE",
+];
 #[cfg(windows)]
 const EXE: &str = "kelbo.exe";
 #[cfg(not(windows))]

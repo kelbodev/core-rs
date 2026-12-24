@@ -1530,15 +1530,14 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "kelbo-window",
  "mime_guess",
- "png",
  "rand",
  "rust-embed",
  "scrypt",
  "serde",
  "serde_json",
  "sha2",
- "tao",
  "tar",
  "tempfile",
  "tokio",
@@ -1547,8 +1546,17 @@ dependencies = [
  "tower-http",
  "unicode-normalization",
  "ureq",
- "wry",
  "zip",
+]
+
+[[package]]
+name = "kelbo-window"
+version = "3.0.0-alpha.2"
+dependencies = [
+ "png",
+ "tao",
+ "tempfile",
+ "wry",
 ]
 
 [[package]]
