@@ -2,9 +2,11 @@
 // ApiError è grande (messaggio e parametri) ma è il ramo raro delle risposte: niente Box ovunque
 #![allow(clippy::result_large_err)]
 
+pub mod admin;
 pub mod app;
 pub mod assets;
 pub mod body;
+pub mod cli;
 pub mod config;
 pub mod env;
 pub mod errors;
@@ -12,6 +14,7 @@ pub mod events;
 pub mod extensions;
 pub mod host;
 pub mod i18n;
+pub mod install;
 pub mod js;
 pub mod layout;
 pub mod manifest;

@@ -10,6 +10,7 @@ edition = "2024"
 aes-gcm = "0.11.1"
 axum = "0.8.9"
 base64 = "0.23.1"
+form_urlencoded = "1"
 hkdf = "0.13.0"
 http-body-util = "0.1.5"
 hyper = { version = "1", features = ["client", "http1"] }
@@ -28,6 +29,7 @@ tokio-stream = "0.1.19"
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 unicode-normalization = "0.1.26"
+ureq = { version = "3", features = ["platform-verifier"] }
 wry = { version = "0.58", optional = true }
 
 [dev-dependencies]

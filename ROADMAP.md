@@ -36,7 +36,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 ## M4 — MCP, extensions admin, updates
 
 - [x] **M4.1** MCP server (`/mcp`, token, tools of all extensions), the stdio bridge: `/mcp` answers as Kelbo 2's (the SDK's Streamable HTTP transport without sessions, JSON answers), same token file; the bridge is `kelbo mcp`, so `GET /api/core/mcp` proposes the executable instead of `node bin/kelbo-mcp.js` (the one expected difference in Kelbo 2's `mcp-bridge` test)
-- [ ] **M4.2** Catalog, install, update, restore and remove of extensions
+- [x] **M4.2** Catalog, install, update, restore and remove of extensions: the same files as Kelbo 2 (`~/.kelbo/extensions.lock.json`, `extensions/`, `backups/`), git without prompts and with `ext::` off, catalogs over HTTPS with the system's certificates, a check at start and once a day; `kelbo ext list|install|update|remove|check` through the API when Kelbo runs, on the files otherwise. Versions are checked against the extension contract (Kelbo 2's version in `KELBO2_SOURCE`), which is also the `coreVersion` the panel shows
 - [ ] **M4.3** Self-update from GitHub releases, `kelbo service install` (no PM2), restart from the interface
 
 ## M5 — Release 3.0.0

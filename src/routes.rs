@@ -26,7 +26,7 @@ fn field<'a>(b: &'a Value, k: &str) -> Option<&'a Value> {
 
 /// Query come `req.query` di Express (qs): `+` è uno spazio, una chiave ripetuta è una lista
 /// (qui unita con "," come fa `String(lista)`)
-fn query(raw: &Option<String>, key: &str) -> Option<String> {
+pub(crate) fn query(raw: &Option<String>, key: &str) -> Option<String> {
     let raw = raw.as_deref()?;
     let decode = |s: &str| {
         let s = s.replace('+', " ");
@@ -80,7 +80,7 @@ fn today() -> String {
 
 pub fn router() -> Router<Arc<AppState>> {
     Router::new()
-        // nessuna estensione ancora (M3): la shell parte vuota
+        .merge(crate::admin::router())
         .route("/extensions", get(|State(s): S| async move { axum::Json(Value::Array(s.extensions.list())) }))
         .route("/mcp", get(|State(s): S| async move { crate::mcp::panel(&s).map(axum::Json) }))
         .route(
@@ -194,7 +194,7 @@ fn ext_code(s: &AppState, code: &str) -> Result<(), ApiError> {
     }
 }
 
-fn reload_result(r: Result<(), String>) -> Value {
+pub(crate) fn reload_result(r: Result<(), String>) -> Value {
     match r {
         Ok(()) => json!({ "restartRequired": false }),
         Err(code) => json!({ "restartRequired": true, "extension": code }),
@@ -211,9 +211,12 @@ async fn ext_enabled(State(s): S, Path(code): Path<String>, JsonBody(b): JsonBod
     }
     let enabled = field(&b, "enabled") != Some(&Value::Bool(false));
     let st = s.clone();
-    let r = tokio::task::spawn_blocking(move || st.extensions.set_enabled(&code, enabled))
-        .await
-        .map_err(|e| s.errors.internal(&e.to_string()))??;
+    let r = tokio::task::spawn_blocking(move || {
+        st.ensure_host();
+        st.extensions.set_enabled(&code, enabled)
+    })
+    .await
+    .map_err(|e| s.errors.internal(&e.to_string()))??;
     ok(reload_result(r))
 }
 
@@ -221,9 +224,12 @@ async fn ext_enabled(State(s): S, Path(code): Path<String>, JsonBody(b): JsonBod
 async fn ext_reload(State(s): S, Path(code): Path<String>) -> Res {
     ext_code(&s, &code)?;
     let st = s.clone();
-    let r = tokio::task::spawn_blocking(move || st.extensions.reload(&code))
-        .await
-        .map_err(|e| s.errors.internal(&e.to_string()))?;
+    let r = tokio::task::spawn_blocking(move || {
+        st.ensure_host();
+        st.extensions.reload(&code)
+    })
+    .await
+    .map_err(|e| s.errors.internal(&e.to_string()))?;
     ok(reload_result(r))
 }
 

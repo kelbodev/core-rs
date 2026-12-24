@@ -30,6 +30,8 @@ pub struct AppState {
     pub extensions: Extensions,
     /// node-host, se qualche estensione ha un backend JavaScript
     pub host: std::sync::RwLock<Option<Arc<crate::host::Host>>>,
+    /// Installazione delle estensioni: anteprime, cataloghi, ultimo controllo degli aggiornamenti
+    pub installer: crate::install::Installer,
     /// node-host è caduto e si sta riavviando
     pub host_restarting: std::sync::atomic::AtomicBool,
     runtime: std::sync::OnceLock<(tokio::runtime::Handle, std::path::PathBuf)>,
@@ -57,7 +59,14 @@ impl AppState {
         store.register("projectFolders", projects::folders_section());
         store.register("projects", projects::projects_section());
         store.register("layout", layout::section());
+        // ~/.kelbo: la cartella sopra quella delle installate (lock file, backup, staging)
+        let home = dirs
+            .iter()
+            .find(|(_, src)| src == "installed")
+            .and_then(|(d, _)| d.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| crate::env::Settings::from_env().home_dir());
         let state = Arc::new(AppState {
+            installer: crate::install::Installer::new(home),
             port,
             errors: Errors::core(),
             vault: Vault::new(store.clone()),
@@ -239,6 +248,40 @@ impl AppState {
             }
         }
         self.extensions.load();
+        crate::admin::migrate_legacy(self);
+        // aggiornamenti delle installate: poco dopo l'avvio, poi una volta al giorno
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut wait = std::time::Duration::from_secs(15);
+            loop {
+                std::thread::sleep(wait);
+                let Some(s) = weak.upgrade() else { return };
+                crate::admin::run_check(&s);
+                wait = std::time::Duration::from_secs(24 * 3600);
+            }
+        });
+    }
+
+    /// node-host avviato se un'estensione ora ne ha bisogno (installata, accesa o ricaricata
+    /// quando nessun'altra aveva un backend)
+    pub fn ensure_host(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering;
+        if self.host.read().expect("host").is_some()
+            || self.host_restarting.load(Ordering::SeqCst)
+            || self.runtime.get().is_none()
+            || !self.extensions.wants_backend()
+        {
+            return;
+        }
+        match self.start_host() {
+            Ok(h) => self
+                .extensions
+                .set_backend(Arc::new(crate::host::NodeBackend(h))),
+            Err(e) => {
+                eprintln!("[node-host] {e}");
+                self.extensions.set_unavailable(&e);
+            }
+        }
     }
 
     fn start_host(self: &Arc<Self>) -> Result<Arc<crate::host::Host>, String> {

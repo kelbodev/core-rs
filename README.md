@@ -16,6 +16,7 @@ cargo build --release
 KELBO_PORT=3600 ./target/release/kelbo              # window
 KELBO_PORT=3600 ./target/release/kelbo --headless   # server only
 KELBO_PORT=3600 ./target/release/kelbo mcp          # stdio bridge to the MCP server (Claude Desktop and similar clients)
+./target/release/kelbo ext list                     # extensions; also install <url|code>, update, remove, check
 ```
 
 `public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
@@ -27,11 +28,11 @@ Extensions are read from `KELBO_EXTENSIONS_DIR` (built-in; default: `extensions`
 ```sh
 cargo test
 cargo build --release --no-default-features
-scripts/kelbo2-tests.sh <checkout of Kelbo 2>             # Kelbo 2's own tests against this core, and the comparisons
+scripts/kelbo2-tests.sh <checkout of Kelbo 2>             # Kelbo 2's own tests against this core, the Kelbo 3 differences, the comparisons
 scripts/kelbo2-tests.sh <checkout of Kelbo 2> tests/x.test.js
 ```
 
-`scripts/kelbo2-tests.sh` runs Kelbo 2's test files unchanged against the Rust executable (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit), then sends the same requests to both versions (`tests/kelbo2/compare.js`) and opens the vault across them (`tests/kelbo2/vault.js`). The checkout needs `npm install`.
+`scripts/kelbo2-tests.sh` runs Kelbo 2's test files unchanged against the Rust executable (`tests/kelbo2/preload.js` replaces the start of `server.js` in its testkit), runs `tests/kelbo2/kelbo3.test.js` for what Kelbo 3 does differently on purpose (`kelbo mcp`, `kelbo ext`: the executable itself instead of Kelbo 2's Node.js scripts), then sends the same requests to both versions (`tests/kelbo2/compare.js`) and opens the vault across them (`tests/kelbo2/vault.js`). The checkout needs `npm install`.
 
 ## License
 
