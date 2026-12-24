@@ -25,6 +25,7 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
         "dashboard" => Some(kelbo_ext_dashboard::create(ctx)),
         "mock-server" => Some(kelbo_ext_mock_server::create(ctx)),
         "npm" => Some(kelbo_ext_npm::create(ctx)),
+        "git" => Some(kelbo_ext_git::create(ctx)),
         _ => None,
     }
 }
@@ -33,7 +34,7 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
 pub fn exists(code: &str) -> bool {
     matches!(
         code,
-        "env" | "tunnels" | "dashboard" | "mock-server" | "npm"
+        "env" | "tunnels" | "dashboard" | "mock-server" | "npm" | "git"
     )
 }
 
@@ -411,7 +412,13 @@ pub fn api_error(errors: &Errors, e: &kelbo_ext::Error) -> ApiError {
     if e.internal {
         return Errors::core().internal(&crate::js::string(e.params.get("error")));
     }
-    errors.error(status, &e.name, e.params.clone())
+    let mut out = errors.error(status, &e.name, e.params.clone());
+    for (k, v) in &e.extra {
+        if !matches!(k.as_str(), "error" | "code" | "params") {
+            out.extra.insert(k.clone(), v.clone());
+        }
+    }
+    out
 }
 
 /// `running()` delle estensioni native: `[{ code, key, params }]`
