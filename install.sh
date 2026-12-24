@@ -103,7 +103,12 @@ ln -sf "$dir/kelbo" "$bin/kelbo"
 say "Installato in $dir (comando: $bin/kelbo)"
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) say "Aggiungi $bin al PATH per usare il comando kelbo" ;;
+  *)
+    case "${SHELL:-}" in
+      */fish) say "Aggiungi $bin al PATH per usare il comando kelbo: fish_add_path $bin" ;;
+      */zsh) say "Aggiungi $bin al PATH per usare il comando kelbo: echo 'export PATH=\"$bin:\$PATH\"' >> ~/.zprofile" ;;
+      *) say "Aggiungi $bin al PATH per usare il comando kelbo" ;;
+    esac ;;
 esac
 
 if [ "$os" = unknown-linux-gnu ] && ! (ldconfig -p 2>/dev/null | grep -q libwebkit2gtk-4.1); then
