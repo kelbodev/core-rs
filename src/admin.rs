@@ -28,6 +28,18 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/extensions-admin/{code}/update", post(update))
         .route("/extensions-admin/{code}/restore", post(restore))
         .route("/extensions-admin/{code}", delete(remove))
+        // cosa si fermerebbe riavviando Kelbo (`running()` delle estensioni)
+        .route(
+            "/update/running",
+            get(|State(s): S| async move {
+                blocking(&s, |s| {
+                    Ok(axum::Json(
+                        json!({ "running": s.ext_call("running", json!([])) }),
+                    ))
+                })
+                .await
+            }),
+        )
 }
 
 /// Il lavoro (git, file, node-host) fuori dai thread di tokio

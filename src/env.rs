@@ -15,6 +15,136 @@ fn var_from(name: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> 
     get(&format!("KELBO_{name}")).or_else(|| get(&format!("DEVDOCK_{name}")))
 }
 
+/// Fino alla 2.12 la cartella di Kelbo era ~/.devdock: al primo avvio diventa ~/.kelbo, con tutto
+/// quello che contiene (come `migrateHome` di Kelbo 2). Mai a metà: un rename sullo stesso disco,
+/// altrimenti copia, verifica e solo dopo cancellazione della vecchia; a qualsiasi errore si resta
+/// su ~/.devdock. Con `KELBO_HOME` (o `DEVDOCK_HOME`) nessuno spostamento.
+pub fn migrate_home(settings: &Settings) {
+    if settings.home.is_some() {
+        return;
+    }
+    let Some(user) =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+    else {
+        return;
+    };
+    let (next, old) = (user.join(".kelbo"), user.join(".devdock"));
+    if next.is_dir() {
+        if old.is_dir() {
+            eprintln!(
+                "[kelbo] ci sono sia {} sia {}: si usa {} (la vecchia cartella resta com'è)",
+                next.display(),
+                old.display(),
+                next.display()
+            );
+        }
+        return;
+    }
+    if !old.is_dir() {
+        return;
+    }
+    let stay = |e: &dyn std::fmt::Display| {
+        eprintln!("[kelbo] la cartella {} resta dov'è: {e}", old.display());
+    };
+    match std::fs::rename(&old, &next) {
+        Ok(()) => {
+            eprintln!(
+                "[kelbo] cartella spostata: {} → {}",
+                old.display(),
+                next.display()
+            );
+            return;
+        }
+        // dischi diversi (o rename non permesso): si copia; gli altri errori lasciano tutto com'è
+        Err(e)
+            if e.kind() != std::io::ErrorKind::CrossesDevices
+                && e.kind() != std::io::ErrorKind::PermissionDenied =>
+        {
+            return stay(&e);
+        }
+        Err(_) => {}
+    }
+    let tmp = PathBuf::from(format!("{}.tmp-{}", next.display(), std::process::id()));
+    let r = (|| -> Result<(), String> {
+        copy_tree(&old, &tmp).map_err(|e| e.to_string())?;
+        if inventory(&old).map_err(|e| e.to_string())?
+            != inventory(&tmp).map_err(|e| e.to_string())?
+        {
+            return Err("la copia non corrisponde all'originale".into());
+        }
+        std::fs::rename(&tmp, &next).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_dir_all(&old);
+        Ok(())
+    })();
+    match r {
+        Ok(()) => eprintln!(
+            "[kelbo] cartella copiata: {} → {}",
+            old.display(),
+            next.display()
+        ),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            stay(&e);
+        }
+    }
+}
+
+/// Copia ricorsiva con i link simbolici com'erano
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            let target = std::fs::read_link(&src)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&target, &dst)?;
+            #[cfg(windows)]
+            if src.is_dir() {
+                std::os::windows::fs::symlink_dir(&target, &dst)?;
+            } else {
+                std::os::windows::fs::symlink_file(&target, &dst)?;
+            }
+        } else if ft.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// File e link con la loro dimensione (per verificare una copia)
+fn inventory(
+    dir: &std::path::Path,
+) -> std::io::Result<std::collections::BTreeMap<PathBuf, String>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        for e in std::fs::read_dir(dir.join(&rel))? {
+            let e = e?;
+            let r = rel.join(e.file_name());
+            let ft = e.file_type()?;
+            if ft.is_symlink() {
+                out.insert(
+                    r.clone(),
+                    format!("link:{}", std::fs::read_link(dir.join(&r))?.display()),
+                );
+            } else if ft.is_dir() {
+                out.insert(r.clone(), "dir".into());
+                stack.push(r);
+            } else {
+                out.insert(
+                    r.clone(),
+                    std::fs::metadata(dir.join(&r))?.len().to_string(),
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub port: u16,
