@@ -94,6 +94,53 @@ pub fn migrate_home(settings: &Settings) {
     }
 }
 
+/// Primo avvio di Kelbo 3 accanto a Kelbo 2: senza `KELBO_CONFIG` e senza `config.json` nella
+/// cartella di Kelbo, si parte da una copia di quello di Kelbo 2 (`~/kelbo`, la cartella dello
+/// script di installazione, o `~/devdock`), così progetti, tunnel, connessioni e master password
+/// ci sono già. Una copia, mai uno spostamento: Kelbo 2 resta com'era. → il file copiato
+pub fn adopt_kelbo2_config(settings: &Settings) -> Option<PathBuf> {
+    if settings.config.is_some() {
+        return None;
+    }
+    let target = settings.config_path();
+    if target.exists() {
+        return None;
+    }
+    let user =
+        std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
+    let from = ["kelbo", "devdock"]
+        .iter()
+        .map(|d| user.join(d).join("config.json"))
+        .find(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .is_some_and(|v| v.is_object())
+        })?;
+    let tmp = target.with_extension("json.tmp");
+    let r = std::fs::create_dir_all(target.parent()?)
+        .and_then(|_| std::fs::copy(&from, &tmp))
+        .and_then(|_| std::fs::rename(&tmp, &target));
+    match r {
+        Ok(()) => {
+            eprintln!(
+                "[kelbo] configurazione di Kelbo 2 copiata: {} → {} (Kelbo 2 continua a usare la sua)",
+                from.display(),
+                target.display()
+            );
+            Some(from)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            eprintln!(
+                "[kelbo] configurazione di Kelbo 2 non copiata ({}): {e}",
+                from.display()
+            );
+            None
+        }
+    }
+}
+
 /// Copia ricorsiva con i link simbolici com'erano
 fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;

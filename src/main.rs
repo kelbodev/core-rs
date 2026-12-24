@@ -98,6 +98,8 @@ fn main() {
 
     // ~/.devdock → ~/.kelbo prima di leggere la cartella (come Kelbo 2 all'avvio)
     env::migrate_home(&settings);
+    // primo avvio accanto a Kelbo 2: la sua configurazione copiata (non spostata)
+    env::adopt_kelbo2_config(&settings);
     let config = settings.config_path();
     let state =
         app::AppState::with_extensions(settings.port, config.clone(), settings.extension_dirs());

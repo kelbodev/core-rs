@@ -41,8 +41,8 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 ## M5 — Release 3.0.0
 
-- [ ] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated. Done: `.github/workflows/release.yml` (four targets: Linux x86_64 and aarch64, macOS on Apple Silicon, Windows x86_64; built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`; open until the first tag has gone through the workflow
-- [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started)
+- [x] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated: `.github/workflows/release.yml` (four targets: Linux x86_64 and aarch64, macOS on Apple Silicon, Windows x86_64; built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`. First published with `v3.0.0-alpha.1` (installed on macOS with `install.sh`); the build for Intel Macs was dropped afterwards
+- [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started). Done: [docs/MIGRATION.md](docs/MIGRATION.md), `CHANGELOG.md`, README status; Kelbo 2's `config.json` copied at the first start (it lives in Kelbo 2's folder, Kelbo 3's in `~/.kelbo`). Open: closed when 3.0.0 is released
 
 ## After 3.0.0: native interface
 

@@ -244,3 +244,24 @@ test('kelbo service print: unità systemd con questo eseguibile e le variabili d
   assert.match(out, new RegExp(`Environment="PATH=${process.env.PATH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
   assert.equal(fs.existsSync(path.join(home, '.config')), false);
 });
+
+test('primo avvio accanto a Kelbo 2: config.json di ~/kelbo copiato in ~/.kelbo, quello di Kelbo 2 non toccato', { skip: process.platform === 'win32' }, async () => {
+  const home = tmpDir('rs-adopt-');
+  fs.mkdirSync(path.join(home, 'kelbo'));
+  const old = { projects: [{ id: 'p', label: 'P', path: home }] };
+  fs.writeFileSync(path.join(home, 'kelbo', 'config.json'), JSON.stringify(old));
+  const port = await freePort();
+  const child = await startApp(path.dirname(EXE), { KELBO_PORT: String(port), HOME: home });
+  try {
+    const copied = path.join(home, '.kelbo', 'config.json');
+    assert.ok(fs.existsSync(copied));
+    assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['p']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'kelbo', 'config.json'))), old);
+  } finally { child.kill(); await new Promise(r => child.once('exit', r)); }
+  // al secondo avvio non si ricopia: ~/.kelbo/config.json è suo
+  fs.writeFileSync(path.join(home, 'kelbo', 'config.json'), JSON.stringify({ projects: [] }));
+  const again = await startApp(path.dirname(EXE), { KELBO_PORT: String(port), HOME: home });
+  try {
+    assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['p']);
+  } finally { again.kill(); await new Promise(r => again.once('exit', r)); }
+});

@@ -2,7 +2,7 @@
 
 The core of [Kelbo](https://github.com/kelbodev/kelbo) — the local developer dashboard — rewritten in Rust: same HTTP API, same frontend, same `config.json` and vault, same extensions. JavaScript extensions keep running through `node-host` until they are rewritten.
 
-**Status: early work, not usable yet.** Kelbo 2 (Node.js) is the version to use. See [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Status: pre-release (`3.0.0-alpha`).** It runs Kelbo 2's frontend and extensions and passes Kelbo 2's test suite; Kelbo 2 (Node.js) is still the version to rely on until 3.0.0. Coming from Kelbo 2: [docs/MIGRATION.md](docs/MIGRATION.md). See also [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 One executable: `kelbo` opens its own window (the system's web engine, no browser), or with `--headless` runs only the server for a browser tab on `http://localhost:3500`.
 
@@ -18,6 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | 
 ```powershell
 irm https://raw.githubusercontent.com/kelbodev/core-rs/main/install.ps1 | iex                     # Windows
 ```
+
+At the first start, with no `~/.kelbo/config.json` and no `KELBO_CONFIG`, Kelbo copies Kelbo 2's `config.json` from `~/kelbo` (or `~/devdock`): same projects, tunnels, connections and master password, and Kelbo 2's file is left as it is ([docs/MIGRATION.md](docs/MIGRATION.md)).
 
 Options: `--dir`, `--version vX.Y.Z`, `--service` (PowerShell: `-Dir`, `-Version`, `-Service`; also `KELBO_DIR`, `KELBO_VERSION`, `KELBO_SERVICE=1`). The command goes in `~/.local/bin` (Windows: the folder is added to the user's `PATH`). The release bundles the built-in extensions; those in JavaScript need Node.js.
 

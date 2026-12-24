@@ -4,6 +4,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- At the first start, with no `~/.kelbo/config.json` and no `KELBO_CONFIG`, Kelbo 3 copies Kelbo 2's `config.json` from `~/kelbo` (or `~/devdock`), so projects, tunnels, database connections and the master password are there; Kelbo 2's file is not touched.
+- `install.sh` gives the command that adds `~/.local/bin` to the `PATH` for fish and zsh.
+- [docs/MIGRATION.md](docs/MIGRATION.md): from Kelbo 2 to Kelbo 3.
 - No release build for Intel Macs any more (`x86_64-apple-darwin`): `install.sh` says so and points to building from source.
 
 ## [3.0.0-alpha.1] - 2026-12-24
