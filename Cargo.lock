@@ -1602,6 +1602,7 @@ dependencies = [
  "kelbo-ext",
  "kelbo-ext-dashboard",
  "kelbo-ext-env",
+ "kelbo-ext-mock-server",
  "kelbo-ext-tunnels",
  "kelbo-window",
  "mime_guess",
@@ -1625,7 +1626,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=d51bed18443ce4ec89f9221ce9ed3e7e13d53dff#d51bed18443ce4ec89f9221ce9ed3e7e13d53dff"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=cfe5b8988249cab8b5378a37e81f36f14b24cb27#cfe5b8988249cab8b5378a37e81f36f14b24cb27"
 dependencies = [
  "getrandom 0.3.4",
  "regex",
@@ -1635,7 +1636,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-dashboard"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=d51bed18443ce4ec89f9221ce9ed3e7e13d53dff#d51bed18443ce4ec89f9221ce9ed3e7e13d53dff"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=cfe5b8988249cab8b5378a37e81f36f14b24cb27#cfe5b8988249cab8b5378a37e81f36f14b24cb27"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1644,7 +1645,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-env"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=d51bed18443ce4ec89f9221ce9ed3e7e13d53dff#d51bed18443ce4ec89f9221ce9ed3e7e13d53dff"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=cfe5b8988249cab8b5378a37e81f36f14b24cb27#cfe5b8988249cab8b5378a37e81f36f14b24cb27"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1652,9 +1653,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "kelbo-ext-mock-server"
+version = "1.0.0"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=cfe5b8988249cab8b5378a37e81f36f14b24cb27#cfe5b8988249cab8b5378a37e81f36f14b24cb27"
+dependencies = [
+ "httparse",
+ "httpdate",
+ "kelbo-ext",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "kelbo-ext-tunnels"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=d51bed18443ce4ec89f9221ce9ed3e7e13d53dff#d51bed18443ce4ec89f9221ce9ed3e7e13d53dff"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=cfe5b8988249cab8b5378a37e81f36f14b24cb27#cfe5b8988249cab8b5378a37e81f36f14b24cb27"
 dependencies = [
  "kelbo-ext",
  "libc",

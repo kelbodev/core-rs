@@ -21,13 +21,14 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
         "env" => Some(kelbo_ext_env::create(ctx)),
         "tunnels" => Some(kelbo_ext_tunnels::create(ctx)),
         "dashboard" => Some(kelbo_ext_dashboard::create(ctx)),
+        "mock-server" => Some(kelbo_ext_mock_server::create(ctx)),
         _ => None,
     }
 }
 
 /// C'è un'implementazione compilata per questo codice?
 pub fn exists(code: &str) -> bool {
-    matches!(code, "env" | "tunnels" | "dashboard")
+    matches!(code, "env" | "tunnels" | "dashboard" | "mock-server")
 }
 
 /// Il manifest chiede un backend nativo

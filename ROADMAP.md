@@ -52,7 +52,7 @@ Each built-in extension rewritten in Rust in `extensions-rs` and compiled into t
 
 - [x] **M6.1** The contract for extensions in Rust (`kelbo-ext` in `extensions-rs/api`, `src/native.rs`: start, routes in-process, errors from the extension's catalog, MCP tools) and the first one, `env`: same answers as the JavaScript version (compared byte for byte with Kelbo 2), its tests unchanged
 - [x] **M6.2** `tunnels` (processes `ssh`/`autossh`, config sections, `running()`, services for JavaScript extensions, transports of JavaScript extensions): the contract grows with what it needs, answers compared byte for byte with Kelbo 2
-- [ ] **M6.3** `npm`, `git`, `mock-server`, `http-client`, `dashboard` (done: `dashboard`)
+- [ ] **M6.3** `npm`, `git`, `mock-server`, `http-client`, `dashboard` (done: `dashboard`, `mock-server`)
 - [ ] **M6.4** `db-client` and `db-mysql` (the last ones that need npm packages); then Node.js is needed only for installed extensions
 
 ## After 3.0.0: native interface
