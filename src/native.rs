@@ -12,6 +12,8 @@ use axum::response::{IntoResponse, Response};
 use kelbo_ext::{Ctx, Extension, Project, Provider, ProviderEvent, Request};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -22,13 +24,17 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
         "tunnels" => Some(kelbo_ext_tunnels::create(ctx)),
         "dashboard" => Some(kelbo_ext_dashboard::create(ctx)),
         "mock-server" => Some(kelbo_ext_mock_server::create(ctx)),
+        "npm" => Some(kelbo_ext_npm::create(ctx)),
         _ => None,
     }
 }
 
 /// C'è un'implementazione compilata per questo codice?
 pub fn exists(code: &str) -> bool {
-    matches!(code, "env" | "tunnels" | "dashboard" | "mock-server")
+    matches!(
+        code,
+        "env" | "tunnels" | "dashboard" | "mock-server" | "npm"
+    )
 }
 
 /// Il manifest chiede un backend nativo
@@ -327,6 +333,52 @@ impl Ctx for CoreCtx {
             );
         }
     }
+
+    fn data_dir(&self) -> PathBuf {
+        let home = self
+            .app
+            .upgrade()
+            .and_then(|s| s.runtime.get().map(|(_, h)| h.clone()))
+            .unwrap_or_else(|| crate::env::Settings::from_env().home_dir());
+        let d = home.join("data").join(&self.code);
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    // le estensioni JavaScript non offrono servizi al codice in Rust: solo quelle native
+    fn require(&self, code: &str) -> bool {
+        let Some(state) = self.app.upgrade() else {
+            return false;
+        };
+        let declared = state.extensions.get(&self.code).is_some_and(|e| {
+            e.manifest["dependencies"]
+                .as_array()
+                .is_some_and(|l| l.iter().any(|d| d["code"] == code))
+        });
+        if !declared {
+            eprintln!(
+                "[ext:{}] \"{code}\" non è tra le dipendenze in setting.json",
+                self.code
+            );
+            return false;
+        }
+        state.extensions.native(code).is_some()
+            && state.extensions.get(code).is_some_and(|e| e.usable())
+    }
+
+    fn service_call(&self, code: &str, name: &str, args: &[Value]) -> kelbo_ext::Result<Value> {
+        let state = self
+            .app
+            .upgrade()
+            .ok_or_else(|| kelbo_ext::Error::internal("Kelbo si sta chiudendo"))?;
+        if !self.require(code) {
+            return Err(kelbo_ext::Error::internal(format!(
+                "estensione {code} non attiva"
+            )));
+        }
+        call_service(&state, code, name, args)
+            .map_err(|e| kelbo_ext::Error::with_body(e.status.as_u16(), body_of(&e)))
+    }
 }
 
 /// Corpo `{ error, code, params, … }` di un errore del core
@@ -558,6 +610,18 @@ pub async fn dispatch(
         return Ok(crate::host::express_404(method.as_str(), &path));
     };
     let q = query(req.uri().query());
+    // `req.get(name)`: nomi in minuscolo, doppioni uniti con ", "
+    let mut headers: HashMap<String, String> = HashMap::new();
+    for (k, v) in req.headers() {
+        let v = v.as_bytes().iter().map(|&b| b as char).collect::<String>();
+        headers
+            .entry(k.as_str().to_string())
+            .and_modify(|e| {
+                e.push_str(", ");
+                e.push_str(&v);
+            })
+            .or_insert(v);
+    }
     let body = match crate::body::JsonBody::from_request(req, &state).await {
         Ok(b) => b.0,
         Err(e) => return Ok(e.into_response()),
@@ -566,12 +630,13 @@ pub async fn dispatch(
         params,
         query: q,
         body,
+        headers,
     };
     if stream {
         // `ctx.sse(res)`: lo stream si apre se il gestore torna senza errori
         let (tx, rx) = tokio::sync::mpsc::channel(4096);
         let sse = Arc::new(CoreSse {
-            tx,
+            tx: Mutex::new(Some(tx)),
             closed: AtomicBool::new(false),
         });
         let out = tokio::task::spawn_blocking(move || {
@@ -605,14 +670,17 @@ use axum::extract::FromRequest;
 
 /// Lo stream SSE di una rotta nativa: righe già pronte verso `events::sse_response`
 struct CoreSse {
-    tx: tokio::sync::mpsc::Sender<axum::body::Bytes>,
+    /// None dopo `end()`: lo stream finisce quando il canale si chiude
+    tx: Mutex<Option<tokio::sync::mpsc::Sender<axum::body::Bytes>>>,
     closed: AtomicBool,
 }
 
 impl CoreSse {
     fn write(&self, b: axum::body::Bytes) -> bool {
         use tokio::sync::mpsc::error::TrySendError;
-        match self.tx.try_send(b) {
+        let tx = self.tx.lock().expect("sse");
+        let Some(tx) = tx.as_ref() else { return false };
+        match tx.try_send(b) {
             Ok(()) => true,
             // client lento: la riga si perde, lo stream resta
             Err(TrySendError::Full(_)) => true,
@@ -633,7 +701,30 @@ impl kelbo_ext::Sse for CoreSse {
         self.write(axum::body::Bytes::from(format!(": {text}\n\n")))
     }
     fn closed(&self) -> bool {
-        self.closed.load(Ordering::SeqCst) || self.tx.is_closed()
+        self.closed.load(Ordering::SeqCst)
+            || self
+                .tx
+                .lock()
+                .expect("sse")
+                .as_ref()
+                .is_none_or(|t| t.is_closed())
+    }
+    fn send_id(&self, kind: &str, data: Value, id: &str) -> bool {
+        let ok = !id.is_empty()
+            && id.len() <= 64
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+        if !ok {
+            return self.send(kind, data);
+        }
+        let line = crate::events::sse_line(kind, &data);
+        let mut b = format!("id: {id}\n").into_bytes();
+        b.extend_from_slice(&line);
+        self.write(axum::body::Bytes::from(b))
+    }
+    fn end(&self) {
+        self.tx.lock().expect("sse").take();
     }
 }
 

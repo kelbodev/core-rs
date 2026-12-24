@@ -36,7 +36,7 @@ pub struct AppState {
     pub updater: crate::update::Updater,
     /// node-host è caduto e si sta riavviando
     pub host_restarting: std::sync::atomic::AtomicBool,
-    runtime: std::sync::OnceLock<(tokio::runtime::Handle, std::path::PathBuf)>,
+    pub(crate) runtime: std::sync::OnceLock<(tokio::runtime::Handle, std::path::PathBuf)>,
     pub client: hyper_util::client::legacy::Client<
         hyper_util::client::legacy::connect::HttpConnector,
         axum::body::Body,

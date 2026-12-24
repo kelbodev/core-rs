@@ -9,6 +9,8 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - `tunnels` in Rust too: `ssh`/`autossh` processes, reconnection, groups and servers, logs and events as before. `db-client` and `npm`, still in JavaScript, use its services as before (`ctx.require('tunnels')`), and the transports of JavaScript extensions (e.g. Kubernetes port-forward) keep working: `node-host` runs them for the Rust code (`provider.*`, `service.*` in docs/NODE-HOST.md).
 - `dashboard` in Rust too, with the same layouts, errors and project links.
 - `mock-server` in Rust too: the mock servers are Kelbo's own HTTP listeners (no Node.js), with the same routes, call log, events stream, MCP tools and answers, byte for byte, as the JavaScript ones.
+- `npm` in Rust too: scripts as tracked processes in their own process group, logs and their stream, ports, linked tunnels (started through `tunnels`, Rust to Rust), with the same answers as before; `ports` and `pm2` keep using its services.
+- For the extensions in Rust: request headers, SSE event ids and closing the stream, `ctx.dataDir()`, and calls to the services of another Rust extension.
 - `npm` (from extensions-rs): when a script ends within 100 ms of its start, pages get a separate event for the end too (both were merged into one).
 
 ## [3.0.0-alpha.3] - 2026-12-24
