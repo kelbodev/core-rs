@@ -4,6 +4,8 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- No release build for Intel Macs any more (`x86_64-apple-darwin`): `install.sh` says so and points to building from source.
+
 ## [3.0.0-alpha.1] - 2026-12-24
 
 First pre-release, to try the release workflow, the install scripts and the self-update. Kelbo 2 is still the version to use.

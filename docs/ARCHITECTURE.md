@@ -53,7 +53,7 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 
 ## Distribution
 
-- One executable per platform (Linux x64/arm64, macOS x64/arm64, Windows x64) built by CI and attached to the GitHub release `v3.x.y`, with `public/` and `node-host/` embedded (or next to it).
+- One executable per platform (Linux x64/arm64, macOS on Apple Silicon, Windows x64; no build for Intel Macs) built by CI and attached to the GitHub release `v3.x.y`, with `public/` and `node-host/` embedded (or next to it).
 - Each archive holds `kelbo` (or `kelbo.exe`), `extensions/` (the built-in ones) and `RELEASE` (`{ "version", "target" }`); the install scripts put it in `~/.kelbo/app`. The self-update replaces only those files, keeping the previous ones in `.previous` (renames in the same folder, so the running executable can be replaced on Windows too), and remembers the previous version in `~/.kelbo/self-update.json` as Kelbo 2 does.
 - **No PM2.** The executable runs as a user service (systemd user unit, launchd agent, Windows scheduled task or Startup entry) installed by `kelbo service install`; *Restart* and the self-update replace the executable and restart through the same service.
 - Node.js is needed only while JavaScript extensions are enabled; the Extensions panel says which ones need it.

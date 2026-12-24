@@ -48,6 +48,8 @@ case "$(uname -m)" in
   *) fail "processore non supportato: $(uname -m)" ;;
 esac
 target="$arch-$os"
+# niente build per i Mac Intel: Kelbo si compila da sorgente (cargo build --release)
+[ "$target" != x86_64-apple-darwin ] || fail "nessuna release per i Mac Intel: compila Kelbo da sorgente (https://github.com/$REPO)"
 
 if command -v curl >/dev/null 2>&1; then
   get() { curl -fsSL "$1" -o "$2"; }

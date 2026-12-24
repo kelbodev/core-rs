@@ -41,7 +41,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 ## M5 — Release 3.0.0
 
-- [ ] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated. Done: `.github/workflows/release.yml` (five targets, built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`; open until the first tag has gone through the workflow
+- [ ] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated. Done: `.github/workflows/release.yml` (four targets: Linux x86_64 and aarch64, macOS on Apple Silicon, Windows x86_64; built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`; open until the first tag has gone through the workflow
 - [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started)
 
 ## After 3.0.0: native interface
