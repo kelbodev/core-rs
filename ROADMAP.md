@@ -31,7 +31,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M3.2** `node-host` (see [docs/NODE-HOST.md](docs/NODE-HOST.md)): embedded in the executable, loading, `ctx` over JSON-RPC on a local TCP connection with the synchronous calls of Kelbo 2 kept synchronous (`Atomics.wait`), the extensions' config sections validated by their own rules, reverse proxy of `/api/ext/*` with streams
 - [x] **M3.3** Config sections, services, providers, `running()`, `shutdown()`, project traits (`projectTraits`, `detectTrait`) and project links of JavaScript extensions; enable, disable and reload without restarting Kelbo (`/api/core/extensions-admin/<code>/enabled`, `/reload`). The MCP tools are listed and called with the MCP server (M4)
 - [x] **M3.4** Host restarted after a crash (with a growing wait, routes answering `502` meanwhile); extensions reloaded, enabled and disabled without restarting Kelbo (M3.3)
-- [ ] **M3.5** The whole Kelbo 2 suite and the kelbo-extensions suite pass against the Rust core
+- [ ] **M3.5** The whole Kelbo 2 suite and the kelbo-extensions suite pass against the Rust core. Status: Kelbo 2's suite, extensions included, 212 of 236; what still fails needs M4 (MCP server, installing and updating extensions, updating Kelbo). In the kelbo-extensions suite every file that fails stops in its `before` on the MCP client (M4); the others pass. `tests/events.test.js` sometimes misses NPM's second `npm:processes` against Kelbo 2 too
 
 ## M4 — MCP, extensions admin, updates
 
