@@ -58,9 +58,9 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 
 ## Window
 
-`kelbo` opens its own window: the same frontend in the web engine of the system (WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) through `wry`/`tao`, so no browser is opened and no Chromium is shipped. The window loads `http://127.0.0.1:<port>/` like a browser would: the HTTP server is still there for the MCP server of the agents and for anyone who prefers a browser tab.
+`kelbo` opens its own window: the same frontend in the web engine of the system (WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) through `wry`/`tao`, so no browser is opened and no Chromium is shipped. The window loads `http://127.0.0.1:<port>/` like a browser would: the HTTP server, on `127.0.0.1` only, is still there for the MCP server of the agents and the integration tests.
 
-- `--headless` (or `KELBO_HEADLESS=1`): server only, for a service or a machine reached over SSH; without a display (no `DISPLAY` / `WAYLAND_DISPLAY` on Linux) Kelbo falls back to it by itself.
+- `--headless` (or `KELBO_HEADLESS=1`): server only, for tests and for running as a service; without a display (no `DISPLAY` / `WAYLAND_DISPLAY` on Linux) Kelbo falls back to it by itself.
 - A second `kelbo` started while one is running on the same port opens a window on the running one (Kelbo 2 or 3) instead of failing.
 - Links outside Kelbo open in the system browser (only `http`, `https`, `mailto`, passed as an argument, never through a shell); downloads (configuration export…) go to the Downloads folder.
 - Closing the window stops Kelbo, and a stop signal closes the window. Whether closing should keep Kelbo running in the tray, with tunnels and processes alive, is decided with M5.
@@ -68,7 +68,7 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 
 ## Native interface (direction)
 
-The window opens the way to native parts of the interface: once 3.0.0 is out, the basic functions of the shell (header, project sidebar, settings and vault dialogs, extensions panel) can be rewritten as native widgets one at a time, while the sections of the extensions stay web pages in the webview (they are what keeps installable extensions possible). Open points before starting: the toolkit (it must live next to the webview in the same window on all three systems), one look for native and web parts (themes, the `it`/`en` catalogs shared with the frontend), and keeping the browser tab usable for those who use Kelbo from another machine over SSH.
+The window opens the way to native parts of the interface: once 3.0.0 is out, the basic functions of the shell (header, project sidebar, settings and vault dialogs, extensions panel) can be rewritten as native widgets one at a time, while the sections of the extensions stay web pages in the webview (they are what keeps installable extensions possible). Open points before starting: the toolkit (it must live next to the webview in the same window on all three systems), one look for native and web parts (themes, the `it`/`en` catalogs shared with the frontend). Kelbo is local only (it listens on `127.0.0.1`, and remote use is not a goal), so a part made native does not keep a web version for a browser tab.
 
 ## Built-in extensions
 
