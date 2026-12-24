@@ -86,6 +86,7 @@ impl AppState {
             )
             .build_http(),
         });
+        state.extensions.set_app(Arc::downgrade(&state));
         // tratti dei progetti portati dalle estensioni attive (accese, spente o ricaricate valgono subito)
         let weak = Arc::downgrade(&state);
         state.traits.set_source(Arc::new(move || {
@@ -149,9 +150,7 @@ impl AppState {
     /// `projectLinks(progetto)` / `running()` delle estensioni attive: `[{ code, key, params }]`
     /// (tradotte con il catalogo dell'estensione); un errore di una non ferma le altre
     pub fn ext_call(&self, func: &str, args: serde_json::Value) -> Vec<serde_json::Value> {
-        let Some(host) = self.host.read().expect("host").clone() else {
-            return vec![];
-        };
+        let host = self.host.read().expect("host").clone();
         let mut out = Vec::new();
         for e in self
             .extensions
@@ -162,6 +161,13 @@ impl AppState {
             if !e.backend.as_ref().is_some_and(|b| b.has.contains(func)) {
                 continue;
             }
+            if crate::native::wanted(&e.manifest) {
+                if func == "running" {
+                    out.extend(crate::native::running(self, e.code()));
+                }
+                continue;
+            }
+            let Some(host) = &host else { continue };
             match host.call(
                 "ext.call",
                 serde_json::json!({ "code": e.code(), "fn": func, "args": args }),

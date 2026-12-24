@@ -389,6 +389,13 @@ impl Host {
                     let _ = ready.send(());
                     continue;
                 }
+                // eventi dei processi dei provider: nell'ordine in cui arrivano
+                if method == "provider.event" {
+                    if let Some(state) = self.state.upgrade() {
+                        crate::native::provider_event(&state, &msg["params"]);
+                    }
+                    continue;
+                }
                 let h = self.clone();
                 std::thread::spawn(move || h.serve(&method, msg));
                 continue;
@@ -435,7 +442,15 @@ impl Host {
         let Some(id) = id else { return };
         let reply = match out {
             Ok(v) => json!({ "jsonrpc": "2.0", "id": id, "result": v }),
-            Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": api_to_rpc(&e) }),
+            Err(e) => {
+                let mut err = api_to_rpc(&e);
+                // un servizio di un'estensione in Rust lancia come ctx.error (ApiError), mai
+                // ConfigError
+                if method == "service.call" {
+                    err["data"]["config"] = json!(false);
+                }
+                json!({ "jsonrpc": "2.0", "id": id, "error": err })
+            }
         };
         let _ = self.send(&reply);
     }
@@ -495,6 +510,12 @@ impl Host {
             }
             "projects.get" => {
                 Ok(crate::projects::get(&s.store, &text("id"))?.unwrap_or(Value::Null))
+            }
+            // servizi delle estensioni native per ctx.require() delle estensioni JavaScript
+            "service.list" => Ok(crate::native::services(s, &text("code"))),
+            "service.call" => {
+                let args = p["args"].as_array().cloned().unwrap_or_default();
+                crate::native::call_service(s, &text("code"), &text("name"), &args)
             }
             "projects.folders" => Ok(Value::Array(crate::projects::folders(&s.store)?)),
             "projects.traitsOf" => Ok(json!(s.traits.active(&p["project"]))),

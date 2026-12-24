@@ -330,3 +330,54 @@ test('backend nativo: solo per le incluse con il codice compilato e i gestori ch
     assert.equal((await srv.request('GET', '/api/ext/env/projects')).status, 404);
   } finally { srv.stop(); }
 });
+
+test('backend nativo: servizi per le estensioni JavaScript, sezioni di config e trasporti', async () => {
+  const dir = tmpDir();
+  writeExtension(dir, 'tunnels', {
+    'setting.json': manifest('tunnels', {
+      devdock: '^2.0', config: ['groups', 'servers'],
+      backend: { native: true, routes: [{ method: 'GET', path: '/state', handler: 'state' }, { method: 'POST', path: '/tunnels', handler: 'startTunnel' }] },
+    }),
+    'i18n/it.json': JSON.stringify({ 'errors.server_not_found': 'Server non trovato: {key}', 'errors.log_starting': 'Avvio con {transport} [pid {pid}]' }),
+  });
+  const inst = tmpDir();
+  writeExtension(inst, 'usa', {
+    'setting.json': manifest('usa', {
+      devdock: '^2.0', dependencies: [{ code: 'tunnels', required: false }],
+      provides: [{ capability: 'tunnel-transport', id: 'finto', title: 'Finto', handler: 'finto' }],
+      backend: { module: 'server.js', routes: [{ method: 'POST', path: '/call', handler: 'call' }] },
+    }),
+    'server.js': `module.exports = ctx => { const t = ctx.require('tunnels'); return { handlers: {
+      async call(req, res) { try { res.json({ out: await t[req.body.fn](...req.body.args) }); }
+        catch (e) { res.json({ message: e.message, status: e.status ?? null, code: e.code ?? null }); } },
+    }, providers: { finto: {
+      fields: () => [], validate: p => p, describe: () => 'finto',
+      start(params, port, cb) { setImmediate(() => { cb.onOutput('ciao ' + port); cb.onReady(); }); return { pid: 77, stop() { setImmediate(() => cb.onExit(0)); } }; },
+    } } }; };`,
+  });
+  const cfg = { projects: [], groups: [], servers: [
+    { key: 's', label: 'S', port: 45981, remote: 'h.invalid:1', alias: 'kelbo.invalid' },
+    { key: 'f', label: 'F', port: 45982, transport: 'finto', params: {} },
+  ] };
+  const srv = await startServer(cfg, { extensions: dir, install: [path.join(inst, 'usa')] });
+  try {
+    const call = async (fn, ...args) => (await srv.request('POST', '/api/ext/usa/call', { body: { fn, args } })).json;
+    // servizi sincroni e asincroni del codice in Rust, errori come ctx.error di Kelbo 2
+    assert.deepEqual(await call('getServer', 's'), { out: cfg.servers[0] });
+    assert.deepEqual(await call('getServer', 'nope'), { out: null });
+    assert.deepEqual(await call('ensureTunnel', 'nope'), { message: 'Server non trovato: nope', status: 400, code: 'tunnels.server_not_found' });
+    assert.deepEqual(await call('activeTunnels'), { out: [] });
+    // trasporto di un'estensione JavaScript avviato dal codice in Rust: pid, output e pronto
+    const r = await srv.request('POST', '/api/ext/tunnels/tunnels', { body: { serverKey: 'f' } });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.pid, 77);
+    assert.deepEqual((await call('activeTunnels')).out.map(t => t.pid), [77]);
+    assert.deepEqual(await call('stopTunnel', r.json.id, { force: true }), { out: true });
+    assert.deepEqual(await call('activeTunnels'), { out: [] });
+    // sezioni di config del codice in Rust nell'import, con gli stessi errori di Kelbo 2
+    const imp = await srv.request('POST', '/api/core/config/import', { body: { mode: 'replace', config: { servers: 5 } } });
+    assert.equal(imp.status, 400);
+    assert.equal(imp.json.code, 'core.section_invalid');
+    assert.deepEqual(imp.json.params, { section: 'groups', error: '(cfg.servers || []).map is not a function' });
+  } finally { srv.stop(); }
+});

@@ -53,6 +53,7 @@ On the core's side, requests from `node-host` are served on threads of their own
 | `ctx.vault.register({ reset, lock })` | (local) | `rekey` is not used: on a password change the core re-encrypts every `{ iv, tag, data }` of `config.json` itself. `reset` and `lock` are called by the core (below) |
 | `ctx.projects.list({ traits })`, `get(id)`, `folders()`, `traitsOf(project)` | `projects.list`, `projects.get`, `projects.folders`, `projects.traitsOf` | |
 | `ctx.events.emit(type, data)` | notification `events.emit { code, type, data }` | |
+| `ctx.require(code)` of an extension written in Rust | `service.list { code }` → `[{ name, async }]` or null, then `service.call { code, name, args }` | the services of the Rust code as an object of functions: synchronous ones answer at once (`callSync`), asynchronous ones return a Promise. Their errors are `ApiError`s with `status`, `code` and `params`, as `ctx.error()` in Kelbo 2 |
 | `ctx.error`, `ctx.t`, `ctx.lib.*`, `ctx.sse`, `ctx.require`, `ctx.providers`, `ctx.dataDir`, `ctx.log` | local to the host | same code as Kelbo 2; services and providers between JavaScript extensions are plain objects inside the host |
 
 Errors cross the channel as JSON-RPC errors with `data: { status, config, body }`, where `body` is the `{ error, code, params, … }` Kelbo 2 would answer.
@@ -67,6 +68,10 @@ Errors cross the channel as JSON-RPC errors with `data: { status, config, body }
 | `trait.detect { code, id, dir }` | a project trait with `"detect": true` |
 | `ext.call { code, fn, args }` | `projectLinks(project)`, `running()` → `[{ key, params }]` |
 | `mcp.call { code, handler, name, args }` → tool result | an MCP client calls a tool of a JavaScript extension: the answer is already the `tools/call` result (`toolResult` / `toolError` of Kelbo 2's `lib/mcp.js`: structured JSON and the same JSON as text, or `isError` with the API error body); up to 10 minutes |
+| `provider.list { capability }` → `[{ id, title, extension }]` | an extension in Rust asks for the providers of a capability (`ctx.providers`) |
+| `provider.call { capability, id, method, args }` → `{ has, value }` | an extension in Rust calls a method of a JavaScript provider (`has: false` when the provider has no such method; errors as in the other direction) |
+| `provider.start { code, capability, id, handle, args }` → pid | an extension in Rust starts a process through a JavaScript provider (`start(...args, callbacks)`, e.g. a tunnel transport). `handle` is chosen by the Rust side before the call; the callbacks arrive as notifications `provider.event { code, handle, kind, data }` with `kind` `output`, `ready` or `exit` (data: the text, nothing, the exit code), in order, possibly before the reply |
+| `provider.stop { handle, force }` | the process of a `provider.start` is stopped (`stop({ force })`); served during a synchronous call too |
 | `vault.reset { cfg }` → `{ section: value }` | the master password is reset: the extensions' `reset(cfg)`, written in the same write |
 | notification `vault.lock` | the vault was locked |
 | `host.shutdown` | Kelbo stops: every `shutdown()`, then the host exits |

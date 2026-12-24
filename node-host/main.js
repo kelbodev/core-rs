@@ -35,6 +35,41 @@ const loaded = new Map(); // codice → { code, dir, manifest, ctx, instance, ro
 
 const usable = code => loaded.get(code)?.instance !== undefined;
 
+// ---- provider e servizi, anche tra le estensioni JavaScript e quelle in Rust del core ----
+
+// [{ id, title, extension, impl }] delle estensioni avviate con quella capacità (ctx.providers)
+function providersOf(capability) {
+  const out = [], seen = new Set();
+  for (const target of loaded.values()) {
+    if (!target.instance || !target.ok) continue;
+    for (const pr of target.manifest.provides || []) {
+      if (pr.capability !== capability || seen.has(pr.id)) continue;
+      const impl = target.instance.providers?.[pr.handler];
+      if (!impl) continue;
+      seen.add(pr.id);
+      out.push({ id: pr.id, title: pr.title, extension: target.code, impl });
+    }
+  }
+  return out;
+}
+
+// Servizi di un'estensione in Rust (ctx.require): ogni funzione chiama il core; quelle che in
+// JavaScript restituivano una Promise restano asincrone. null se l'estensione non è attiva.
+function nativeServices(code) {
+  const list = rpc.callSync('service.list', { code });
+  if (!Array.isArray(list)) return null;
+  const out = {};
+  for (const { name, async: isAsync } of list) {
+    out[name] = isAsync
+      ? (...args) => rpc.call('service.call', { code, name, args })
+      : (...args) => rpc.callSync('service.call', { code, name, args });
+  }
+  return out;
+}
+
+// Processi avviati dai provider per un'estensione in Rust: handle → { code, h }
+const providerHandles = new Map();
+
 // ---- ctx: come makeContext di Kelbo 2, con config, vault e progetti chiesti al core ----
 
 function makeContext(code, dir, m) {
@@ -67,25 +102,13 @@ function makeContext(code, dir, m) {
       set(key, value) { checkKey(key); rpc.callSync('config.update', { code, values: { [key]: value } }); },
       update(values) { Object.keys(values).forEach(checkKey); rpc.callSync('config.update', { code, values }); },
     },
-    providers(capability) {
-      const out = [], seen = new Set();
-      for (const target of loaded.values()) {
-        if (!target.instance || !target.ok) continue;
-        for (const pr of target.manifest.provides || []) {
-          if (pr.capability !== capability || seen.has(pr.id)) continue;
-          const impl = target.instance.providers?.[pr.handler];
-          if (!impl) continue;
-          seen.add(pr.id);
-          out.push({ id: pr.id, title: pr.title, extension: target.code, impl });
-        }
-      }
-      return out;
-    },
+    providers: providersOf,
     require(other) {
       const dep = (m.dependencies || []).find(d => d.code === other);
       if (!dep) throw new Error(`[ext:${code}] "${other}" non è tra le dipendenze in setting.json`);
       const target = loaded.get(other);
-      return target && target.instance && target.ok ? target.services : null;
+      if (target) return target.instance && target.ok ? target.services : null;
+      return nativeServices(other);
     },
     dataDir() {
       const d = path.join(HOME, 'data', code);
@@ -227,6 +250,32 @@ rpc.on('mcp.call', async ({ code, handler, name, args }) => {
   if (typeof e?.mcp?.[handler] !== 'function') return toolError(coreError(404, 'mcp_tool_unknown', { name }));
   try { return toolResult(await e.mcp[handler](args || {})); } catch (err) { return toolError(err); }
 });
+// provider per le estensioni in Rust: elenco, metodi (Promise aspettate), start con gli eventi
+// del processo mandati al core in ordine, stop (anche mentre node-host aspetta il core)
+rpc.on('provider.list', ({ capability }) => providersOf(capability).map(({ id, title, extension }) => ({ id, title, extension })));
+rpc.on('provider.call', async ({ capability, id, method, args }) => {
+  const p = providersOf(capability).find(x => x.id === id);
+  if (!p || typeof p.impl[method] !== 'function') return { has: false };
+  return { has: true, value: (await p.impl[method](...(args || []))) ?? null };
+});
+rpc.on('provider.start', ({ code, capability, id, handle, args }) => {
+  const p = providersOf(capability).find(x => x.id === id);
+  if (!p || typeof p.impl.start !== 'function') throw new Error(`provider ${id} non disponibile`);
+  const event = (kind, data) => rpc.notify('provider.event', { code, handle, kind, data });
+  let exited = false;
+  const h = p.impl.start(...(args || []), {
+    onOutput: text => event('output', String(text)),
+    onReady: () => event('ready', null),
+    onExit: c => { exited = true; providerHandles.delete(handle); event('exit', c ?? null); },
+  });
+  if (!exited) providerHandles.set(handle, { code, h });
+  return { pid: h?.pid ?? null };
+});
+rpc.on('provider.stop', ({ handle, force }) => {
+  const e = providerHandles.get(handle);
+  if (e) { try { e.h?.stop(force); } catch (err) { console.error('[node-host] provider.stop:', err.message); } }
+  return true;
+}, { sync: true });
 rpc.on('vault.lock', () => {
   for (const e of loaded.values()) { try { e.consumer?.lock?.(); } catch (err) { console.error(`[vault] ${e.code}:`, err.message); } }
 });

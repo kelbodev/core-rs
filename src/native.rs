@@ -4,21 +4,28 @@
 //! le rotte si abbinano come Express (`/projects/:id`) e chiamano il gestore con quel nome.
 
 use crate::app::AppState;
+use crate::config::Section;
 use crate::errors::{ApiError, Errors};
-use crate::extensions::Ext;
+use crate::extensions::{Ext, Started};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use kelbo_ext::{Ctx, Extension, Project, Request};
+use kelbo_ext::{Ctx, Extension, Project, Provider, ProviderEvent, Request};
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Weak};
 
 /// L'implementazione compilata per un codice, se c'è
-pub fn create(code: &str) -> Option<Box<dyn Extension>> {
+pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
     match code {
-        "env" => Some(kelbo_ext_env::create()),
+        "env" => Some(kelbo_ext_env::create(ctx)),
+        "tunnels" => Some(kelbo_ext_tunnels::create(ctx)),
         _ => None,
     }
+}
+
+/// C'è un'implementazione compilata per questo codice?
+pub fn exists(code: &str) -> bool {
+    matches!(code, "env" | "tunnels")
 }
 
 /// Il manifest chiede un backend nativo
@@ -34,13 +41,25 @@ pub struct Running {
 }
 
 /// Avvio: solo le estensioni incluse (una installata non prende il codice compilato di un'altra),
-/// e ogni gestore del manifest deve esistere, come in node-host
-pub fn start(e: &Ext) -> Result<Running, String> {
+/// e ogni gestore del manifest deve esistere, come in node-host. Restituisce anche le regole
+/// delle sezioni di config e cosa offre (`running`).
+pub fn start(e: &Ext, app: Weak<AppState>) -> Result<(Running, Started), String> {
     let code = e.code();
     if e.source != "builtin" {
         return Err("backend nativo solo per le estensioni incluse".into());
     }
-    let ext = create(code).ok_or("backend nativo non presente in questa versione di Kelbo")?;
+    if !exists(code) {
+        return Err("backend nativo non presente in questa versione di Kelbo".into());
+    }
+    let errors = Errors::extension(code, &e.dir);
+    let owned: HashSet<String> = e.config_keys().into_iter().collect();
+    let ctx = Arc::new(CoreCtx {
+        app,
+        code: code.to_string(),
+        errors: errors.clone(),
+        owned,
+    });
+    let ext = create(code, ctx).ok_or("backend nativo non presente in questa versione di Kelbo")?;
     let handlers = ext.handlers();
     let tools = ext.tools();
     let mut missing: Vec<String> = vec![];
@@ -61,18 +80,76 @@ pub fn start(e: &Ext) -> Result<Running, String> {
         }
     }
     if !missing.is_empty() {
+        ext.shutdown();
         return Err(format!("gestori mancanti: {}", missing.join(", ")));
     }
-    Ok(Running {
-        ext: Arc::from(ext),
-        errors: Errors::extension(code, &e.dir),
-    })
+    let mut started = Started::default();
+    for sec in ext.sections() {
+        started
+            .sections
+            .insert(sec.key.clone(), section(code, &errors, sec));
+    }
+    if ext.has_running() {
+        started.has.insert("running".into());
+    }
+    Ok((
+        Running {
+            ext: Arc::from(ext),
+            errors,
+        },
+        started,
+    ))
+}
+
+/// Regole di una sezione di un'estensione nativa per il config del core
+fn section(code: &str, errors: &Errors, sec: kelbo_ext::Section) -> Section {
+    // un'eccezione qualunque (non ConfigError) diventa section_invalid, come in Kelbo 2
+    let key = sec.key.clone();
+    let wrap = move |errors: &Errors, e: kelbo_ext::Error, ctx: &crate::config::Ctx| {
+        if e.internal && e.body.is_none() {
+            let mut p = Map::new();
+            p.insert("section".into(), json!(key));
+            p.insert(
+                "error".into(),
+                e.params.get("error").cloned().unwrap_or_default(),
+            );
+            return ctx.errors.config("section_invalid", p);
+        }
+        api_error(errors, &e)
+    };
+    let mut s = Section {
+        owner: code.into(),
+        empty: sec.empty,
+        id_field: sec.id_field,
+        local: sec.local,
+        ..Default::default()
+    };
+    if let Some(v) = sec.validate {
+        let errors = errors.clone();
+        let wrap = wrap.clone();
+        s.validate = Some(Arc::new(move |value, cfg, ctx| {
+            v(value, cfg).map_err(|e| wrap(&errors, e, ctx))
+        }));
+    }
+    if let Some(n) = sec.normalize {
+        s.normalize = Some(Arc::new(move |value| n(value)));
+    }
+    if let Some(m) = sec.merge {
+        let errors = errors.clone();
+        s.merge = Some(Arc::new(move |current, incoming, ctx| {
+            m(current, incoming).map_err(|e| wrap(&errors, e, ctx))
+        }));
+    }
+    s
 }
 
 /// Il `ctx` del backend sul core
-struct CoreCtx<'a> {
-    state: &'a AppState,
-    errors: &'a Errors,
+struct CoreCtx {
+    app: Weak<AppState>,
+    code: String,
+    errors: Errors,
+    /// sezioni di config dichiarate nel manifest
+    owned: HashSet<String>,
 }
 
 fn project_of(v: &Value) -> Option<Project> {
@@ -86,14 +163,36 @@ fn project_of(v: &Value) -> Option<Project> {
     })
 }
 
-impl Ctx for CoreCtx<'_> {
+/// Errore di node-host (un provider) → errore per l'estensione: quelli con uno stato restano come
+/// sono, gli altri sono il messaggio dell'eccezione
+fn from_rpc(e: crate::host::RpcError) -> kelbo_ext::Error {
+    let status = e.data["status"].as_u64().unwrap_or(0) as u16;
+    match e.data["body"].as_object() {
+        Some(body) if status >= 400 => kelbo_ext::Error::with_body(status, body.clone()),
+        _ => kelbo_ext::Error::internal(e.message),
+    }
+}
+
+impl CoreCtx {
+    fn host(&self) -> Option<Arc<crate::host::Host>> {
+        self.app.upgrade()?.host.read().expect("host").clone()
+    }
+}
+
+impl Ctx for CoreCtx {
+    fn code(&self) -> &str {
+        &self.code
+    }
+
     fn projects(&self, traits: &[&str]) -> Vec<Project> {
-        let list = crate::projects::list(&self.state.store).unwrap_or_default();
+        let Some(state) = self.app.upgrade() else {
+            return vec![];
+        };
+        let list = crate::projects::list(&state.store).unwrap_or_default();
         list.iter()
             .filter(|p| {
                 traits.is_empty()
-                    || self
-                        .state
+                    || state
                         .traits
                         .active(p)
                         .iter()
@@ -104,7 +203,8 @@ impl Ctx for CoreCtx<'_> {
     }
 
     fn project(&self, id: &str) -> Option<Project> {
-        crate::projects::get(&self.state.store, id)
+        let state = self.app.upgrade()?;
+        crate::projects::get(&state.store, id)
             .ok()
             .flatten()
             .as_ref()
@@ -112,16 +212,217 @@ impl Ctx for CoreCtx<'_> {
     }
 
     fn message(&self, e: &kelbo_ext::Error) -> String {
-        api_error(self.errors, e).message
+        api_error(&self.errors, e).message
+    }
+
+    fn config_get(&self, key: &str) -> Value {
+        if !self.owned.contains(key) {
+            eprintln!(
+                "[ext:{}] chiave di config \"{key}\" non dichiarata in setting.json",
+                self.code
+            );
+            return Value::Null;
+        }
+        self.app
+            .upgrade()
+            .and_then(|s| s.store.load().ok())
+            .and_then(|c| c.get(key).cloned())
+            .unwrap_or(Value::Null)
+    }
+
+    fn config_update(&self, values: Map<String, Value>) -> kelbo_ext::Result<()> {
+        if let Some(k) = values.keys().find(|k| !self.owned.contains(*k)) {
+            return Err(kelbo_ext::Error::internal(format!(
+                "[ext:{}] chiave di config \"{k}\" non dichiarata in setting.json",
+                self.code
+            )));
+        }
+        let state = self
+            .app
+            .upgrade()
+            .ok_or_else(|| kelbo_ext::Error::internal("Kelbo si sta chiudendo"))?;
+        state
+            .store
+            .update(|cfg| {
+                for (k, v) in values {
+                    cfg.insert(k, v);
+                }
+                Ok(())
+            })
+            .map_err(|e| kelbo_ext::Error::with_body(e.status.as_u16(), body_of(&e)))
+    }
+
+    fn emit(&self, kind: &str, data: Value) {
+        if let Some(s) = self.app.upgrade()
+            && let Err(e) = s.events.emit(&self.code, kind, data)
+        {
+            eprintln!("[ext:{}] events.emit: {e}", self.code);
+        }
+    }
+
+    fn providers(&self, capability: &str) -> Vec<Provider> {
+        let Some(h) = self.host() else { return vec![] };
+        let list = h
+            .call("provider.list", json!({ "capability": capability }))
+            .unwrap_or(Value::Null);
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| Provider {
+                id: crate::js::string(p.get("id")),
+                title: p["title"].clone(),
+                extension: crate::js::string(p.get("extension")),
+            })
+            .collect()
+    }
+
+    fn provider_call(
+        &self,
+        capability: &str,
+        id: &str,
+        method: &str,
+        args: Vec<Value>,
+    ) -> kelbo_ext::Result<Option<Value>> {
+        let h = self
+            .host()
+            .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
+        let out = h
+            .call(
+                "provider.call",
+                json!({ "capability": capability, "id": id, "method": method, "args": args }),
+            )
+            .map_err(from_rpc)?;
+        Ok((out["has"] == true).then(|| out["value"].clone()))
+    }
+
+    fn provider_start(
+        &self,
+        capability: &str,
+        id: &str,
+        handle: u64,
+        args: Vec<Value>,
+    ) -> kelbo_ext::Result<Value> {
+        let h = self
+            .host()
+            .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
+        h.call(
+            "provider.start",
+            json!({ "code": self.code, "capability": capability, "id": id, "handle": handle, "args": args }),
+        )
+        .map(|v| v["pid"].clone())
+        .map_err(from_rpc)
+    }
+
+    fn provider_stop(&self, handle: u64, force: bool) {
+        if let Some(h) = self.host() {
+            let _ = h.call(
+                "provider.stop",
+                json!({ "code": self.code, "handle": handle, "force": force }),
+            );
+        }
     }
 }
 
-fn api_error(errors: &Errors, e: &kelbo_ext::Error) -> ApiError {
+/// Corpo `{ error, code, params, … }` di un errore del core
+fn body_of(e: &ApiError) -> Map<String, Value> {
+    match e.body() {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    }
+}
+
+pub fn api_error(errors: &Errors, e: &kelbo_ext::Error) -> ApiError {
+    let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    if let Some(body) = &e.body {
+        let mut extra = body.clone();
+        for k in ["error", "code", "params"] {
+            extra.shift_remove(k);
+        }
+        return ApiError {
+            status,
+            code: crate::js::string(body.get("code")),
+            message: crate::js::string(body.get("error")),
+            params: body
+                .get("params")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default(),
+            extra,
+        };
+    }
     if e.internal {
         return Errors::core().internal(&crate::js::string(e.params.get("error")));
     }
-    let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     errors.error(status, &e.name, e.params.clone())
+}
+
+/// `running()` delle estensioni native: `[{ code, key, params }]`
+pub fn running(state: &AppState, code: &str) -> Vec<Value> {
+    let Some(r) = state.extensions.native(code) else {
+        return vec![];
+    };
+    r.ext
+        .running()
+        .into_iter()
+        .filter(|l| l["key"].is_string())
+        .map(|l| json!({ "code": code, "key": l["key"], "params": if l["params"].is_object() { l["params"].clone() } else { json!({}) } }))
+        .collect()
+}
+
+/// I servizi di un'estensione nativa avviata, per `ctx.require()` di node-host
+pub fn services(state: &AppState, code: &str) -> Value {
+    let Some(r) = state.extensions.native(code) else {
+        return Value::Null;
+    };
+    if !state.extensions.get(code).is_some_and(|e| e.usable()) {
+        return Value::Null;
+    }
+    Value::Array(
+        r.ext
+            .services()
+            .iter()
+            .map(|s| json!({ "name": s.name, "async": s.is_async }))
+            .collect(),
+    )
+}
+
+/// Un servizio di un'estensione nativa chiamato da un'estensione JavaScript
+pub fn call_service(
+    state: &AppState,
+    code: &str,
+    name: &str,
+    args: &[Value],
+) -> Result<Value, ApiError> {
+    let Some(r) = state
+        .extensions
+        .native(code)
+        .filter(|_| state.extensions.get(code).is_some_and(|e| e.usable()))
+    else {
+        return Err(state
+            .errors
+            .internal(&format!("estensione {code} non attiva")));
+    };
+    r.ext
+        .service(name, args)
+        .map_err(|e| api_error(&r.errors, &e))
+}
+
+/// Un evento di un processo di un provider, per l'estensione nativa che l'ha avviato
+pub fn provider_event(state: &AppState, p: &Value) {
+    let code = crate::js::string(p.get("code"));
+    let Some(r) = state.extensions.native(&code) else {
+        return;
+    };
+    let Some(handle) = p["handle"].as_u64() else {
+        return;
+    };
+    let ev = match p["kind"].as_str() {
+        Some("output") => ProviderEvent::Output(crate::js::string(p.get("data"))),
+        Some("ready") => ProviderEvent::Ready,
+        Some("exit") => ProviderEvent::Exit(Some(p["data"].clone()).filter(|v| !v.is_null())),
+        _ => return,
+    };
+    r.ext.provider_event(handle, ev);
 }
 
 // ---- rotte ----
@@ -248,15 +549,10 @@ pub async fn dispatch(
         query: q,
         body,
     };
-    let s = state.clone();
     let out = tokio::task::spawn_blocking(move || {
-        let ctx = CoreCtx {
-            state: &s,
-            errors: &running.errors,
-        };
         running
             .ext
-            .route(&ctx, &handler, &request)
+            .route(&handler, &request)
             .map_err(|e| api_error(&running.errors, &e))
     })
     .await;
@@ -290,12 +586,8 @@ fn tool_result(value: Value) -> Value {
 /// Uno strumento di un'estensione nativa: None se l'estensione non è nativa
 pub fn call_tool(state: &AppState, code: &str, handler: &str, args: Value) -> Option<Value> {
     let running = state.extensions.native(code)?;
-    let ctx = CoreCtx {
-        state,
-        errors: &running.errors,
-    };
     let args = if args.is_object() { args } else { json!({}) };
-    Some(match running.ext.tool(&ctx, handler, &args) {
+    Some(match running.ext.tool(handler, &args) {
         Ok(v) => tool_result(v),
         Err(e) => crate::mcp::tool_error(api_error(&running.errors, &e)),
     })

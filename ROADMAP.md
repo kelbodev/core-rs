@@ -51,7 +51,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 Each built-in extension rewritten in Rust in `extensions-rs` and compiled into the core, with the same HTTP API, `config.json` sections, translations and MCP tools (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#rust-extensions)).
 
 - [x] **M6.1** The contract for extensions in Rust (`kelbo-ext` in `extensions-rs/api`, `src/native.rs`: start, routes in-process, errors from the extension's catalog, MCP tools) and the first one, `env`: same answers as the JavaScript version (compared byte for byte with Kelbo 2), its tests unchanged
-- [ ] **M6.2** `tunnels` (processes `ssh`/`autossh`, config sections, `running()`, project links)
+- [x] **M6.2** `tunnels` (processes `ssh`/`autossh`, config sections, `running()`, services for JavaScript extensions, transports of JavaScript extensions): the contract grows with what it needs, answers compared byte for byte with Kelbo 2
 - [ ] **M6.3** `npm`, `git`, `mock-server`, `http-client`, `dashboard`
 - [ ] **M6.4** `db-client` and `db-mysql` (the last ones that need npm packages); then Node.js is needed only for installed extensions
 

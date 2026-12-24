@@ -72,7 +72,7 @@ impl Ext {
             })
             .unwrap_or_default()
     }
-    fn config_keys(&self) -> Vec<String> {
+    pub fn config_keys(&self) -> Vec<String> {
         self.manifest["config"]
             .as_array()
             .map(|l| l.iter().map(js::string_of).collect())
@@ -105,6 +105,8 @@ pub struct Extensions {
     snapshot: RwLock<Arc<Vec<Ext>>>,
     /// backend in Rust avviati, per codice (`crate::native`)
     native: RwLock<HashMap<String, crate::native::Running>>,
+    /// lo stato dell'applicazione, per il ctx delle estensioni native
+    app: std::sync::OnceLock<std::sync::Weak<crate::app::AppState>>,
 }
 
 #[derive(Default)]
@@ -202,6 +204,7 @@ impl Extensions {
             inner: Mutex::new(Inner::default()),
             snapshot: RwLock::new(Arc::new(vec![])),
             native: RwLock::new(HashMap::new()),
+            app: std::sync::OnceLock::new(),
         }
     }
 
@@ -490,14 +493,15 @@ impl Extensions {
         }
         // backend in Rust compilato nel core: niente node-host
         if crate::native::wanted(&inner.all[i].manifest) {
-            match crate::native::start(&inner.all[i]) {
-                Ok(running) => {
+            let app = self.app.get().cloned().unwrap_or_default();
+            match crate::native::start(&inner.all[i], app) {
+                Ok((running, started)) => {
                     self.native
                         .write()
                         .expect("native")
                         .insert(code.clone(), running);
-                    self.claim_config(&inner.all[i], &HashMap::new());
-                    inner.all[i].backend = Some(Started::default());
+                    self.claim_config(&inner.all[i], &started.sections);
+                    inner.all[i].backend = Some(started);
                     inner.all[i].started = true;
                 }
                 Err(msg) => {
@@ -763,6 +767,11 @@ impl Extensions {
         for c in codes {
             let _ = self.reload_with(c, true);
         }
+    }
+
+    /// Lo stato dell'applicazione per le estensioni native (una volta, dopo la creazione)
+    pub fn set_app(&self, app: std::sync::Weak<crate::app::AppState>) {
+        let _ = self.app.set(app);
     }
 
     /// Il backend in Rust avviato di un'estensione
