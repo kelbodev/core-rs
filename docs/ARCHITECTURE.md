@@ -56,7 +56,14 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 - **No PM2.** The executable runs as a user service (systemd user unit, launchd agent, Windows scheduled task or Startup entry) installed by `kelbo service install`; *Restart* and the self-update replace the executable and restart through the same service.
 - Node.js is needed only while JavaScript extensions are enabled; the Extensions panel says which ones need it.
 
+## Built-in extensions
+
+The extensions built into Kelbo 2 (`npm`, `git`, `tunnels`, `db-client`, `db-mysql`, `http-client`, `mock-server`, `env`, `dashboard`) **move to [`extensions-rs`](https://github.com/kelbodev/extensions-rs)**, as they are, in JavaScript: `node-host` runs them like any installed extension, and each one is rewritten in Rust there when its turn comes. The core repository holds only the core (shell, header, configuration, security, languages, vault, projects, events, MCP, extension management). Kelbo 3 still ships them (the release bundles the official set of `extensions-rs`), so a fresh install has the same sections as Kelbo 2.
+
+## Keeping up with Kelbo 2
+
+Kelbo 2 keeps changing while Kelbo 3 is written. What Kelbo 3 takes from it (`public/` now, the built-in extensions for `extensions-rs` later) is copied from one commit by `scripts/sync-kelbo2.sh <checkout of Kelbo 2> [ref]`, which records the source in `KELBO2_SOURCE`; a later sync shows what changed since then (`git diff <recorded commit> <new ref> -- public`), so a change to the frontend made in 2.x is brought over on purpose, not lost.
+
 ## What is not decided yet
 
-- Whether the built-in extensions of Kelbo 2 (`npm`, `git`, `tunnels`, `db-client`, `http-client`, `mock-server`, `env`, `dashboard`…) move to `extensions-rs` as they are (run by `node-host`) and come back into the core one by one when rewritten, or stay bundled with the core as JavaScript until then.
 - Windows service details and how the update replaces a running executable there.

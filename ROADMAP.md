@@ -7,9 +7,9 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 ## M1 — Skeleton: HTTP server and frontend
 
 - [x] **M1.1** Cargo workspace, `kelbo` executable: `KELBO_PORT`, `KELBO_CONFIG`, `KELBO_HOME` like Kelbo 2; `kelbo --version`
-- [ ] **M1.2** `public/` of Kelbo 2 moved here and served as it is (CSP and security headers, allowed `Host`, `Origin` check, JSON bodies only, 16 MB limit)
-- [ ] **M1.3** Error bodies `{ error, code, params }` with the core's catalogs (`public/core/i18n/*.json`), `GET /api/core/i18n/languages`
-- [ ] **M1.4** CI: build and `cargo test` on Linux, macOS, Windows; Kelbo 2's `testkit` able to start the Rust executable (`KELBO_SERVER`)
+- [x] **M1.2** `public/` of Kelbo 2 copied here (`scripts/sync-kelbo2.sh`, source in `KELBO2_SOURCE`) and served as it is: CSP and security headers, allowed `Host`, `Origin` / `Referer` check, JSON bodies only on `/api` writes; the 16 MB limit comes with the first JSON routes (M2)
+- [x] **M1.3** Error bodies `{ error, code, params }` with the core's catalogs (`public/core/i18n/*.json`, `{param}` and plurals as in Kelbo 2), `GET /api/core/i18n/languages` (core languages; the extensions' ones with M3)
+- [~] **M1.4** CI: build and `cargo test` on Linux, macOS, Windows; Kelbo 2's `testkit` able to start the Rust executable (`KELBO_SERVER`)
 
 ## M2 — Configuration, projects, vault, layout
 

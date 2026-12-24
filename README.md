@@ -12,6 +12,8 @@ cargo build --release
 KELBO_PORT=3600 ./target/release/kelbo
 ```
 
+`public/` is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
+
 ## License
 
 MIT, as Kelbo.

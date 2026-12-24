@@ -1,11 +1,8 @@
-//! Kelbo 3: core in Rust. Per ora solo l'eseguibile e il server HTTP (M1.1); frontend, API e
+//! Kelbo 3: core in Rust. Per ora il server HTTP con la sicurezza e il frontend (M1); API ed
 //! estensioni arrivano con le milestone successive (ROADMAP.md).
 
-mod env;
-
+use kelbo::{VERSION, app, env};
 use std::net::{Ipv4Addr, SocketAddr};
-
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[tokio::main]
 async fn main() {
@@ -17,7 +14,7 @@ async fn main() {
         }
         Some("--help" | "-h") => {
             println!(
-                "kelbo {VERSION}\n\nUso: kelbo [--version]\n\nVariabili: KELBO_PORT (predefinita {}), KELBO_CONFIG, KELBO_HOME",
+                "kelbo {VERSION}\n\nUso: kelbo [--version]\n\nVariabili: KELBO_PORT (predefinita {}), KELBO_CONFIG, KELBO_HOME, KELBO_ROOT",
                 env::DEFAULT_PORT
             );
             return;
@@ -30,6 +27,10 @@ async fn main() {
     }
 
     let settings = env::Settings::from_env();
+    let Some(root) = settings.find_root() else {
+        eprintln!("kelbo: cartella public/ non trovata (KELBO_ROOT: la cartella che la contiene)");
+        std::process::exit(1);
+    };
     // solo localhost, come Kelbo 2: la dashboard non è raggiungibile da altri computer
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, settings.port));
     let listener = match tokio::net::TcpListener::bind(addr).await {
@@ -39,7 +40,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let app = axum::Router::new();
+    let app = app::router(app::AppState::new(settings.port, &root.join("public")));
     println!("Kelbo {VERSION} su http://localhost:{}", settings.port);
     if let Some(c) = &settings.config {
         println!("configurazione: {}", c.display());
