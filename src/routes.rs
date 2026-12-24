@@ -94,6 +94,8 @@ pub fn router() -> Router<Arc<AppState>> {
                 }),
         )
         .route("/projects/{id}/links", get(project_links))
+        .route("/extensions-admin/{code}/enabled", post(ext_enabled))
+        .route("/extensions-admin/{code}/reload", post(ext_reload))
         .route("/projects/scan", post(|State(s): S, JsonBody(b): JsonBody| async move { ok(projects::scan(&s.store, &s.traits, field(&b, "path"))?) }))
         .route("/projects/import", post(|State(s): S, JsonBody(b): JsonBody| async move { ok(projects::import(&s.store, &b)?) }))
         .route("/folders", post(|State(s): S, JsonBody(b): JsonBody| async move { ok(projects::create_folder(&s.store, &b)?) }))
@@ -175,17 +177,62 @@ async fn list_projects(State(s): S) -> Res {
     )
 }
 
-// Cosa le estensioni hanno collegato al progetto (con M3)
+fn ext_code(s: &AppState, code: &str) -> Result<(), ApiError> {
+    if crate::manifest::code_ok(code) {
+        Ok(())
+    } else {
+        Err(s.errors.simple(StatusCode::BAD_REQUEST, "ext_code_invalid"))
+    }
+}
+
+fn reload_result(r: Result<(), String>) -> Value {
+    match r {
+        Ok(()) => json!({ "restartRequired": false }),
+        Err(code) => json!({ "restartRequired": true, "extension": code }),
+    }
+}
+
+// Spegne / riaccende un'estensione senza riavviare Kelbo ({ enabled: false } la spegne)
+async fn ext_enabled(State(s): S, Path(code): Path<String>, JsonBody(b): JsonBody) -> Res {
+    ext_code(&s, &code)?;
+    if !s.extensions.known(&code) {
+        let mut p = serde_json::Map::new();
+        p.insert("code".into(), json!(code));
+        return Err(s.errors.error(StatusCode::NOT_FOUND, "ext_not_found", p));
+    }
+    let enabled = field(&b, "enabled") != Some(&Value::Bool(false));
+    let st = s.clone();
+    let r = tokio::task::spawn_blocking(move || st.extensions.set_enabled(&code, enabled))
+        .await
+        .map_err(|e| s.errors.internal(&e.to_string()))??;
+    ok(reload_result(r))
+}
+
+// Rilegge dal disco l'estensione (anche nuova o rimossa) e quelle che dipendono da lei
+async fn ext_reload(State(s): S, Path(code): Path<String>) -> Res {
+    ext_code(&s, &code)?;
+    let st = s.clone();
+    let r = tokio::task::spawn_blocking(move || st.extensions.reload(&code))
+        .await
+        .map_err(|e| s.errors.internal(&e.to_string()))?;
+    ok(reload_result(r))
+}
+
+// Cosa le estensioni attive collegano al progetto (`projectLinks(progetto)`)
 async fn project_links(State(s): S, Path(id): Path<String>) -> Res {
-    if projects::get(&s.store, &id)?.is_none() {
+    let Some(project) = projects::get(&s.store, &id)? else {
         let mut p = serde_json::Map::new();
         p.insert("id".into(), json!(id));
         return Err(s
             .store
             .errors
             .error(StatusCode::NOT_FOUND, "project_not_found", p));
-    }
-    ok(json!({ "links": [] }))
+    };
+    let st = s.clone();
+    let links = tokio::task::spawn_blocking(move || st.ext_call("projectLinks", json!([project])))
+        .await
+        .unwrap_or_default();
+    ok(json!({ "links": links }))
 }
 
 // Export come download: ?sections=a,b limita le sezioni, ?name= per il nome del file

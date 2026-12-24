@@ -54,7 +54,7 @@ impl AppState {
         store.register("projectFolders", projects::folders_section());
         store.register("projects", projects::projects_section());
         store.register("layout", layout::section());
-        Arc::new(AppState {
+        let state = Arc::new(AppState {
             port,
             errors: Errors::core(),
             vault: Vault::new(store.clone()),
@@ -68,7 +68,96 @@ impl AppState {
                 hyper_util::rt::TokioExecutor::new(),
             )
             .build_http(),
-        })
+        });
+        // tratti dei progetti portati dalle estensioni attive (accese, spente o ricaricate valgono subito)
+        let weak = Arc::downgrade(&state);
+        state.traits.set_source(Arc::new(move || {
+            let Some(s) = weak.upgrade() else {
+                return vec![];
+            };
+            s.extension_traits()
+        }));
+        state
+    }
+
+    fn extension_traits(self: &Arc<Self>) -> Vec<crate::projects::ExtTrait> {
+        let mut out = Vec::new();
+        for e in self
+            .extensions
+            .all()
+            .iter()
+            .filter(|e| e.usable() && !e.duplicate)
+        {
+            for tr in e.manifest["projectTraits"].as_array().into_iter().flatten() {
+                let strings = |k: &str| -> Vec<String> {
+                    tr[k]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                };
+                let (code, id) = (e.code().to_string(), crate::js::string(tr.get("id")));
+                let detect: Option<crate::projects::DetectFn> = if tr["detect"] == true {
+                    let weak = Arc::downgrade(self);
+                    let (code, id) = (code.clone(), id.clone());
+                    Some(Arc::new(move |dir: &std::path::Path| {
+                        let host = weak
+                            .upgrade()
+                            .and_then(|s| s.host.read().expect("host").clone());
+                        host.and_then(|h| {
+                            h.call(
+                                "trait.detect",
+                                serde_json::json!({ "code": code, "id": id, "dir": dir }),
+                            )
+                            .ok()
+                        }) == Some(serde_json::Value::Bool(true))
+                    }))
+                } else {
+                    None
+                };
+                out.push(crate::projects::ExtTrait {
+                    id,
+                    label: tr["label"].clone(),
+                    source: code,
+                    files: strings("files"),
+                    dependencies: strings("dependencies"),
+                    detect,
+                });
+            }
+        }
+        out
+    }
+
+    /// `projectLinks(progetto)` / `running()` delle estensioni attive: `[{ code, key, params }]`
+    /// (tradotte con il catalogo dell'estensione); un errore di una non ferma le altre
+    pub fn ext_call(&self, func: &str, args: serde_json::Value) -> Vec<serde_json::Value> {
+        let Some(host) = self.host.read().expect("host").clone() else {
+            return vec![];
+        };
+        let mut out = Vec::new();
+        for e in self
+            .extensions
+            .all()
+            .iter()
+            .filter(|e| e.usable() && !e.duplicate)
+        {
+            if !e.backend.as_ref().is_some_and(|b| b.has.contains(func)) {
+                continue;
+            }
+            match host.call(
+                "ext.call",
+                serde_json::json!({ "code": e.code(), "fn": func, "args": args }),
+            ) {
+                Ok(list) => {
+                    for l in list.as_array().into_iter().flatten() {
+                        out.push(serde_json::json!({ "code": e.code(), "key": l["key"], "params": l["params"] }));
+                    }
+                }
+                Err(err) => eprintln!("[ext:{}] {func}: {}", e.code(), err.message),
+            }
+        }
+        out
     }
 }
 

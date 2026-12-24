@@ -15,6 +15,7 @@ if [ $# -gt 0 ]; then
 fi
 (cd "$src" && node --require "$here/tests/kelbo2/preload.js" --test tests/security.test.js tests/pwa.test.js \
   tests/extensions.test.js tests/config.test.js tests/layout.test.js tests/widgets.test.js \
-  tests/vault.test.js tests/events.test.js tests/themes.test.js tests/i18n.test.js)
+  tests/vault.test.js tests/events.test.js tests/themes.test.js tests/i18n.test.js \
+  tests/addons.test.js tests/providers.test.js tests/projects.test.js tests/extensions-installed.test.js)
 node "$here/tests/kelbo2/compare.js"
 node "$here/tests/kelbo2/vault.js"

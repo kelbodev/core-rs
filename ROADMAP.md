@@ -29,7 +29,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 - [x] **M3.1** Manifests read and validated in Rust (built-in and installed folders, dependencies, kinds, `kelbo` version ranges), states and start order, add-ons, `/api/core/extensions`, `/ext/<code>/<file>`, the extensions' languages, positions and tab order. The `kelbo` range of a manifest is checked against the version of Kelbo 2 whose contract Kelbo 3 implements (`KELBO2_SOURCE`), so the extensions written for 2.x load unchanged; a language that only an extension brings, without `_meta`, takes its names from a table of the most common languages (Kelbo 2 asks `Intl`)
 - [x] **M3.2** `node-host` (see [docs/NODE-HOST.md](docs/NODE-HOST.md)): embedded in the executable, loading, `ctx` over JSON-RPC on a local TCP connection with the synchronous calls of Kelbo 2 kept synchronous (`Atomics.wait`), the extensions' config sections validated by their own rules, reverse proxy of `/api/ext/*` with streams
-- [ ] **M3.3** Config sections, MCP tools, services, providers, `running()`, `shutdown()` of JavaScript extensions
+- [x] **M3.3** Config sections, services, providers, `running()`, `shutdown()`, project traits (`projectTraits`, `detectTrait`) and project links of JavaScript extensions; enable, disable and reload without restarting Kelbo (`/api/core/extensions-admin/<code>/enabled`, `/reload`). The MCP tools are listed and called with the MCP server (M4)
 - [ ] **M3.4** Host restarted after a crash; extensions reloaded, enabled and disabled without restarting Kelbo
 - [ ] **M3.5** The whole Kelbo 2 suite and the kelbo-extensions suite pass against the Rust core
 

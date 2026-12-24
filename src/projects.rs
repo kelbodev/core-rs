@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const PROJECT_FIELDS: [&str; 5] = ["id", "label", "path", "folder", "traits"];
@@ -229,21 +229,73 @@ fn has_env(dir: &Path) -> bool {
 
 const CORE_TRAITS: [(&str, &str); 3] = [("git", "Git"), ("node", "Node.js"), ("env", ".env")];
 
+/// Rilevatore di un tratto fornito dal backend dell'estensione
+pub type DetectFn = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
+/// Tratto portato da un'estensione attiva (manifest "projectTraits")
+#[derive(Clone)]
+pub struct ExtTrait {
+    pub id: String,
+    pub label: Value,
+    pub source: String,
+    pub files: Vec<String>,
+    pub dependencies: Vec<String>,
+    /// "detect": l'ultima parola al backend (`detectTrait(id, cartella)`)
+    pub detect: Option<DetectFn>,
+}
+
+type TraitSource = Arc<dyn Fn() -> Vec<ExtTrait> + Send + Sync>;
+
 /// Rilevamento dei tratti, in cache qualche secondo (le liste si chiedono spesso)
 #[derive(Default)]
 pub struct Traits {
     cache: Mutex<HashMap<PathBuf, (Instant, Vec<String>)>>,
+    source: std::sync::RwLock<Option<TraitSource>>,
+}
+
+fn package_deps(dir: &Path) -> HashSet<String> {
+    let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else {
+        return HashSet::new();
+    };
+    let Ok(pkg) = serde_json::from_str::<Value>(&text) else {
+        return HashSet::new();
+    };
+    ["dependencies", "devDependencies", "peerDependencies"]
+        .iter()
+        .filter_map(|k| pkg.get(*k)?.as_object())
+        .flat_map(|o| o.keys().cloned())
+        .collect()
 }
 
 impl Traits {
+    /// Chi fornisce i tratti delle estensioni attive (letti a ogni rilevamento)
+    pub fn set_source(&self, f: TraitSource) {
+        *self.source.write().expect("tratti") = Some(f);
+    }
+
+    fn ext_traits(&self) -> Vec<ExtTrait> {
+        let src = self.source.read().expect("tratti").clone();
+        let mut out: Vec<ExtTrait> = Vec::new();
+        for t in src.map(|f| f()).unwrap_or_default() {
+            // a parità di id vince chi c'era prima (i tratti del core per primi)
+            if CORE_TRAITS.iter().any(|(id, _)| *id == t.id) || out.iter().any(|x| x.id == t.id) {
+                continue;
+            }
+            out.push(t);
+        }
+        out
+    }
+
     /// Tratti conosciuti `[{ id, label, source }]`
     pub fn known(&self) -> Value {
-        Value::Array(
-            CORE_TRAITS
-                .iter()
-                .map(|(id, label)| json!({ "id": id, "label": label, "source": "core" }))
-                .collect(),
-        )
+        let mut list: Vec<Value> = CORE_TRAITS
+            .iter()
+            .map(|(id, label)| json!({ "id": id, "label": label, "source": "core" }))
+            .collect();
+        for t in self.ext_traits() {
+            list.push(json!({ "id": t.id, "label": t.label, "source": t.source }));
+        }
+        Value::Array(list)
     }
 
     pub fn forget(&self, dir: &Path) {
@@ -266,6 +318,33 @@ impl Traits {
             }
             if has_env(dir) {
                 traits.push("env".to_string());
+            }
+            let mut deps: Option<HashSet<String>> = None;
+            for t in self.ext_traits() {
+                if traits.contains(&t.id) {
+                    continue;
+                }
+                let hints = !t.files.is_empty() || !t.dependencies.is_empty();
+                let by_file = t.files.iter().any(|f| exists(&dir.join(f)));
+                let by_dep = !by_file
+                    && !t.dependencies.is_empty()
+                    && t.dependencies
+                        .iter()
+                        .any(|d| deps.get_or_insert_with(|| package_deps(dir)).contains(d));
+                // file e dipendenze, se dichiarati, sono il filtro veloce; detect (backend) conferma
+                if hints && !by_file && !by_dep {
+                    continue;
+                }
+                match &t.detect {
+                    Some(f) => {
+                        if !f(dir) {
+                            continue;
+                        }
+                    }
+                    None if !hints => continue,
+                    None => {}
+                }
+                traits.push(t.id);
             }
         }
         self.cache

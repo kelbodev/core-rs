@@ -695,6 +695,15 @@ impl Extensions {
         Ok(self.reload(code))
     }
 
+    /// C'è un'estensione con questo codice (anche spenta o non valida, non i doppioni)?
+    pub fn known(&self, code: &str) -> bool {
+        self.inner
+            .lock()
+            .expect("estensioni")
+            .by_code
+            .contains_key(code)
+    }
+
     /// Le estensioni come sono adesso (copia)
     pub fn all(&self) -> Arc<Vec<Ext>> {
         self.snapshot.read().expect("snapshot").clone()
