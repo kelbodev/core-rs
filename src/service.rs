@@ -15,10 +15,12 @@ const HELP: &str = "Uso: kelbo service <comando>
   print       mostra il file del servizio senza installarlo
 
 Il servizio usa questo eseguibile e le variabili KELBO_PORT, KELBO_CONFIG, KELBO_HOME,
-KELBO_NODE e KELBO_EXTENSIONS_DIR di adesso, se ci sono.";
+KELBO_NODE e KELBO_EXTENSIONS_DIR di adesso, se ci sono; su Linux e macOS anche PATH, SHELL
+e LANG del terminale (dopo aver cambiato il PATH, reinstalla il servizio).";
 
 const LABEL: &str = "dev.kelbo";
 const CARRIED: &[&str] = &["PORT", "CONFIG", "HOME", "NODE", "EXTENSIONS_DIR"];
+const SYSTEM: &[&str] = &["PATH", "SHELL", "LANG"];
 
 /// Le variabili di adesso che il servizio deve avere (con il nome `KELBO_*`)
 fn carried() -> Result<Vec<(String, String)>, String> {
@@ -29,6 +31,18 @@ fn carried() -> Result<Vec<(String, String)>, String> {
                 return Err(format!("KELBO_{n} contiene caratteri non ammessi"));
             }
             out.push((format!("KELBO_{n}"), v));
+        }
+    }
+    // systemd e launchd partono con un PATH minimo (niente Homebrew, nvm, ~/.local/bin) e senza la
+    // shell dell'utente (fish, zsh…): quelli del terminale da cui si installa il servizio
+    if !cfg!(windows) {
+        for n in SYSTEM {
+            if let Some(v) = std::env::var(n).ok().filter(|v| !v.is_empty()) {
+                if v.chars().any(char::is_control) {
+                    return Err(format!("{n} contiene caratteri non ammessi"));
+                }
+                out.push((n.to_string(), v));
+            }
         }
     }
     Ok(out)

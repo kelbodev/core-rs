@@ -240,5 +240,7 @@ test('kelbo service print: unità systemd con questo eseguibile e le variabili d
   assert.match(out, new RegExp(`ExecStart="${fs.realpathSync(EXE).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" --service`));
   assert.match(out, /Environment="KELBO_PORT=3999"/);
   assert.match(out, /Restart=always/);
+  // PATH e shell del terminale: systemd e launchd partono senza
+  assert.match(out, new RegExp(`Environment="PATH=${process.env.PATH.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
   assert.equal(fs.existsSync(path.join(home, '.config')), false);
 });
