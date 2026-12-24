@@ -1,0 +1,62 @@
+# Kelbo 3 — architecture
+
+Kelbo 3 is the core of Kelbo rewritten in Rust. The goal is a core that starts in milliseconds, takes a few MB of memory and ships as one executable per platform, while **every extension written for Kelbo 2 keeps working** until it is rewritten — one at a time, when it is worth it.
+
+This document describes the target and the decisions taken; [ROADMAP.md](../ROADMAP.md) has the steps, [NODE-HOST.md](NODE-HOST.md) the protocol between the core and the Node.js process that runs the JavaScript extensions.
+
+## What stays the same
+
+Kelbo 3 is a drop-in replacement for the Kelbo 2 server (`server.js`):
+
+- **Same HTTP API.** `/api/core/*`, `/api/ext/<code>/*`, `/ext/<code>/*`, `/mcp`, the same security rules (allowed `Host`, `Origin` check on writes, JSON bodies only, token for MCP), the same error bodies `{ error, code, params }`.
+- **Same frontend.** `public/` (shell, header, configuration, languages, themes) is served unchanged; it moves into this repository and evolves here. The frontend modules of the extensions (`view.js`, widgets, add-ons) do not change either.
+- **Same data.** `config.json` with the same sections, the vault record (scrypt → HKDF-SHA256 → AES-256-GCM, same parameters and labels), `~/.kelbo` (installed extensions, `data/<code>`, lock file, MCP token), the `KELBO_*` environment variables (`KELBO_PORT`, `KELBO_CONFIG`, `KELBO_HOME`…). A user switches from 2.x to 3.0 and back without migrating anything.
+- **Same extension contract** (`docs/EXTENSIONS.md` of Kelbo 2): manifest `setting.json`, backend `ctx`, frontend `ctx`, config sections, export/import boxes, widgets, add-ons, providers, MCP tools, `ctx.events`.
+
+Because the API is the same, **the Kelbo 2 test suite is the acceptance test of Kelbo 3**: its tests start the server as a process and talk HTTP to it (`lib/testkit.js`), so they can start the Rust executable instead (`KELBO_SERVER=<path>`). The core is compatible when the suite passes, the extensions' suites included.
+
+## Processes
+
+```
+browser ──HTTP──▶ kelbo (Rust)
+                   ├─ /api/core, /mcp, static files, config, vault, projects, events, MCP server
+                   ├─ /api/ext/<code> of a Rust extension ──▶ in-process (later)
+                   └─ /api/ext/<code> of a JS extension ──HTTP (reverse proxy)──▶ node-host (Node.js)
+                                                         ◀──JSON-RPC (ctx calls)──┘
+```
+
+- **`kelbo`** owns everything that is shared: the HTTP server, `config.json` (only the core writes it), the vault and its key (the key never leaves the core), the projects, the event stream of the pages, the MCP server, installing and updating extensions, the manifests and their validation.
+- **`node-host`** is a small Node.js program shipped with the core. It loads the backend modules of all JavaScript extensions in one process — as Kelbo 2 does today — and gives each one the same `ctx`, implemented as calls to the core. It is started only if at least one enabled extension has a JavaScript backend; without them Kelbo 3 does not need Node.js at all.
+
+### Why a reverse proxy and not messages for the requests
+
+An extension route is an Express handler that reads `req` and writes `res`, often as a stream (SSE for processes, git actions, the LSP bridge, terminals). Forwarding requests as HTTP keeps all of that working unchanged — streaming, `Last-Event-ID`, large bodies, uploads — and costs one local hop. The JSON-RPC channel is used only for what goes the other way: `ctx` calls from the extensions to the core, and the core's calls to the extensions (MCP tools, `running()`, `shutdown()`, config section rules, events).
+
+The core applies the security middleware before proxying, so the host listens only on `127.0.0.1` with a random port and a per-start secret header, and never sees a request the core would refuse.
+
+### Rust extensions (later)
+
+An extension rewritten in Rust is compiled into the core (a crate implementing the same contract: routes, config sections, MCP tools, services). The official extensions are few and released together with the core, so in-process is the simplest and fastest choice. Installable third-party extensions keep using the JavaScript contract through `node-host`; a language-independent process protocol (the same JSON-RPC, one process per extension) can be opened later on top of what `node-host` already uses, if someone needs it.
+
+## Crates
+
+| Crate | What |
+|---|---|
+| `axum` + `tower-http` | HTTP server, static files, compression |
+| `tokio` | async runtime, processes, timers |
+| `serde`, `serde_json` | config, manifests, API bodies |
+| `scrypt`, `hkdf`, `sha2`, `aes-gcm` | vault, byte-compatible with Kelbo 2 |
+| `rmcp` | MCP server (Streamable HTTP) |
+| `notify` | file watching (Git, Editor) once those move to Rust |
+| `reqwest` | catalogs, updates of extensions and of Kelbo itself |
+
+## Distribution
+
+- One executable per platform (Linux x64/arm64, macOS x64/arm64, Windows x64) built by CI and attached to the GitHub release `v3.x.y`, with `public/` and `node-host/` embedded (or next to it).
+- **No PM2.** The executable runs as a user service (systemd user unit, launchd agent, Windows scheduled task or Startup entry) installed by `kelbo service install`; *Restart* and the self-update replace the executable and restart through the same service.
+- Node.js is needed only while JavaScript extensions are enabled; the Extensions panel says which ones need it.
+
+## What is not decided yet
+
+- Whether the built-in extensions of Kelbo 2 (`npm`, `git`, `tunnels`, `db-client`, `http-client`, `mock-server`, `env`, `dashboard`…) move to `extensions-rs` as they are (run by `node-host`) and come back into the core one by one when rewritten, or stay bundled with the core as JavaScript until then.
+- Windows service details and how the update replaces a running executable there.

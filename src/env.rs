@@ -1,0 +1,72 @@
+//! Impostazioni da ambiente, come Kelbo 2 (`lib/env.js`): variabili `KELBO_*`, con le `DEVDOCK_*`
+//! di prima della 2.13 ancora valide (`KELBO_*` ha la precedenza).
+
+use std::path::PathBuf;
+
+pub const DEFAULT_PORT: u16 = 3500;
+
+/// Valore di `KELBO_<name>`, o di `DEVDOCK_<name>` se manca.
+fn var_from(name: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {
+    get(&format!("KELBO_{name}")).or_else(|| get(&format!("DEVDOCK_{name}")))
+}
+
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub port: u16,
+    /// `KELBO_CONFIG`; senza, `config.json` nella cartella di Kelbo (decisa in M2 con `~/.kelbo`)
+    pub config: Option<PathBuf>,
+    pub home: Option<PathBuf>,
+}
+
+impl Settings {
+    pub fn from_env() -> Self {
+        Self::from(|k| std::env::var(k).ok())
+    }
+
+    fn from(get: impl Fn(&str) -> Option<String> + Copy) -> Self {
+        // come parseInt() di Kelbo 2: un valore non valido vale la porta predefinita
+        let port = var_from("PORT", get)
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .filter(|p| *p > 0)
+            .unwrap_or(DEFAULT_PORT);
+        Settings {
+            port,
+            config: var_from("CONFIG", get).map(PathBuf::from),
+            home: var_from("HOME", get).map(PathBuf::from),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn settings(vars: &[(&str, &str)]) -> Settings {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        Settings::from(|k| map.get(k).cloned())
+    }
+
+    #[test]
+    fn kelbo_prima_di_devdock() {
+        let s = settings(&[
+            ("KELBO_PORT", "3600"),
+            ("DEVDOCK_PORT", "3700"),
+            ("DEVDOCK_CONFIG", "/tmp/c.json"),
+        ]);
+        assert_eq!(s.port, 3600);
+        assert_eq!(s.config, Some(PathBuf::from("/tmp/c.json")));
+        assert_eq!(s.home, None);
+    }
+
+    #[test]
+    fn porta_non_valida_predefinita() {
+        assert_eq!(settings(&[]).port, DEFAULT_PORT);
+        assert_eq!(settings(&[("KELBO_PORT", "abc")]).port, DEFAULT_PORT);
+        assert_eq!(settings(&[("KELBO_PORT", "0")]).port, DEFAULT_PORT);
+        assert_eq!(settings(&[("KELBO_PORT", "70000")]).port, DEFAULT_PORT);
+    }
+}
