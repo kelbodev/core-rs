@@ -9,7 +9,7 @@ This document describes the target and the decisions taken; [ROADMAP.md](../ROAD
 Kelbo 3 is a drop-in replacement for the Kelbo 2 server (`server.js`):
 
 - **Same HTTP API.** `/api/core/*`, `/api/ext/<code>/*`, `/ext/<code>/*`, `/mcp`, the same security rules (allowed `Host`, `Origin` check on writes, JSON bodies only, token for MCP), the same error bodies `{ error, code, params }`.
-- **Same frontend.** `public/` (shell, header, configuration, languages, themes) is served unchanged; it moves into this repository and evolves here. The frontend modules of the extensions (`view.js`, widgets, add-ons) do not change either.
+- **Same frontend.** `public/` (shell, header, configuration, languages, themes) is served unchanged, embedded in the executable (`rust-embed`; in debug builds read from disk); it moves into this repository and evolves here. The frontend modules of the extensions (`view.js`, widgets, add-ons) do not change either.
 - **Same data.** `config.json` with the same sections, the vault record (scrypt → HKDF-SHA256 → AES-256-GCM, same parameters and labels), `~/.kelbo` (installed extensions, `data/<code>`, lock file, MCP token), the `KELBO_*` environment variables (`KELBO_PORT`, `KELBO_CONFIG`, `KELBO_HOME`…). A user switches from 2.x to 3.0 and back without migrating anything.
 - **Same extension contract** (`docs/EXTENSIONS.md` of Kelbo 2): manifest `setting.json`, backend `ctx`, frontend `ctx`, config sections, export/import boxes, widgets, add-ons, providers, MCP tools, `ctx.events`.
 
@@ -18,7 +18,7 @@ Because the API is the same, **the Kelbo 2 test suite is the acceptance test of 
 ## Processes
 
 ```
-browser ──HTTP──▶ kelbo (Rust)
+window (wry) or browser ──HTTP──▶ kelbo (Rust)
                    ├─ /api/core, /mcp, static files, config, vault, projects, events, MCP server
                    ├─ /api/ext/<code> of a Rust extension ──▶ in-process (later)
                    └─ /api/ext/<code> of a JS extension ──HTTP (reverse proxy)──▶ node-host (Node.js)
@@ -55,6 +55,20 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 - One executable per platform (Linux x64/arm64, macOS x64/arm64, Windows x64) built by CI and attached to the GitHub release `v3.x.y`, with `public/` and `node-host/` embedded (or next to it).
 - **No PM2.** The executable runs as a user service (systemd user unit, launchd agent, Windows scheduled task or Startup entry) installed by `kelbo service install`; *Restart* and the self-update replace the executable and restart through the same service.
 - Node.js is needed only while JavaScript extensions are enabled; the Extensions panel says which ones need it.
+
+## Window
+
+`kelbo` opens its own window: the same frontend in the web engine of the system (WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux) through `wry`/`tao`, so no browser is opened and no Chromium is shipped. The window loads `http://127.0.0.1:<port>/` like a browser would: the HTTP server is still there for the MCP server of the agents and for anyone who prefers a browser tab.
+
+- `--headless` (or `KELBO_HEADLESS=1`): server only, for a service or a machine reached over SSH; without a display (no `DISPLAY` / `WAYLAND_DISPLAY` on Linux) Kelbo falls back to it by itself.
+- A second `kelbo` started while one is running on the same port opens a window on the running one (Kelbo 2 or 3) instead of failing.
+- Links outside Kelbo open in the system browser (only `http`, `https`, `mailto`, passed as an argument, never through a shell); downloads (configuration export…) go to the Downloads folder.
+- Closing the window stops Kelbo, and a stop signal closes the window. Whether closing should keep Kelbo running in the tray, with tunnels and processes alive, is decided with M5.
+- Linux needs WebKitGTK installed (`libwebkit2gtk-4.1`); it cannot be bundled. A build without the `window` feature is server only.
+
+## Native interface (direction)
+
+The window opens the way to native parts of the interface: once 3.0.0 is out, the basic functions of the shell (header, project sidebar, settings and vault dialogs, extensions panel) can be rewritten as native widgets one at a time, while the sections of the extensions stay web pages in the webview (they are what keeps installable extensions possible). Open points before starting: the toolkit (it must live next to the webview in the same window on all three systems), one look for native and web parts (themes, the `it`/`en` catalogs shared with the frontend), and keeping the browser tab usable for those who use Kelbo from another machine over SSH.
 
 ## Built-in extensions
 

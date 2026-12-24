@@ -11,6 +11,12 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M1.3** Error bodies `{ error, code, params }` with the core's catalogs (`public/core/i18n/*.json`, `{param}` and plurals as in Kelbo 2), `GET /api/core/i18n/languages` (core languages; the extensions' ones with M3)
 - [~] **M1.4** CI: build and `cargo test` on Linux, macOS, Windows; Kelbo 2's `testkit` able to start the Rust executable (`KELBO_SERVER`)
 
+## M1b — One executable with its own window
+
+- [x] **M1b.1** Frontend embedded in the executable (`rust-embed`), catalogs and languages read from it
+- [x] **M1b.2** Own window (`wry`/`tao`, feature `window`, default on): `--headless`, fallback without a display, window on an already running Kelbo, external links in the system browser, downloads in Downloads, stop signal closes the window
+- [ ] **M1b.3** Window size and position remembered; tray icon and what closing the window does (decided with M5)
+
 ## M2 — Configuration, projects, vault, layout
 
 - [ ] **M2.1** `config.json` by sections (read, validate, write atomically), export and import with the boxes
@@ -37,6 +43,10 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 - [ ] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated
 - [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started)
+
+## After 3.0.0: native interface
+
+The basic functions of the shell rewritten as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel); the sections of the extensions stay web pages in the webview. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
 
 ## Then
 

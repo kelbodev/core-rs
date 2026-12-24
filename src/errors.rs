@@ -1,6 +1,6 @@
 //! Errori delle API con codice traducibile, come `lib/errors.js` di Kelbo 2:
 //! `{ "error": "<messaggio nella lingua sorgente>", "code": "<ns>.<nome>", "params"?: {…} }`.
-//! Il messaggio viene dal catalogo della lingua sorgente (`public/core/i18n/it.json`, chiave
+//! Il messaggio viene dal catalogo della lingua sorgente (`core/i18n/it.json` del frontend, chiave
 //! `core.errors.<nome>`): il server non contiene le frasi, il frontend traduce `code`.
 
 use axum::Json;
@@ -8,7 +8,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
-use std::path::Path;
 
 pub const SOURCE_LANG: &str = "it";
 
@@ -17,11 +16,10 @@ pub const SOURCE_LANG: &str = "it";
 pub struct Catalog(HashMap<String, Value>);
 
 impl Catalog {
-    /// Catalogo letto da file; illeggibile o non valido → vuoto (i messaggi diventano il codice).
-    pub fn load(file: &Path) -> Self {
-        let entries = std::fs::read_to_string(file)
+    /// Catalogo da JSON; non valido → vuoto (i messaggi diventano il codice).
+    pub fn parse(bytes: &[u8]) -> Self {
+        let entries = serde_json::from_slice::<Map<String, Value>>(bytes)
             .ok()
-            .and_then(|t| serde_json::from_str::<Map<String, Value>>(&t).ok())
             .map(|m| m.into_iter().filter(|(k, _)| k != "_meta").collect())
             .unwrap_or_default();
         Catalog(entries)
@@ -136,11 +134,13 @@ pub struct Errors {
 
 impl Errors {
     /// Errori del core: catalogo `public/core/i18n/it.json`, chiavi `core.errors.<nome>`.
-    pub fn core(public: &Path) -> Self {
+    pub fn core() -> Self {
+        let file =
+            crate::assets::file(&format!("core/i18n/{SOURCE_LANG}.json")).unwrap_or_default();
         Errors {
             ns: "core".into(),
             prefix: "core.errors.".into(),
-            catalog: Catalog::load(&public.join("core/i18n").join(format!("{SOURCE_LANG}.json"))),
+            catalog: Catalog::parse(&file),
         }
     }
 

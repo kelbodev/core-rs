@@ -1,12 +1,11 @@
 //! Lingue dell'interfaccia, come `lib/i18n.js` di Kelbo 2: una lingua esiste quando esiste il suo
-//! catalogo (`public/core/i18n/<tag>.json`, nessun elenco nel codice); l'italiano è la sorgente.
+//! catalogo (`core/i18n/<tag>.json` del frontend, nessun elenco nel codice); l'italiano è la sorgente.
 //! I cataloghi delle estensioni si aggiungono con M3.
 
 use crate::errors::SOURCE_LANG;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
-use std::path::Path;
 
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -28,23 +27,19 @@ pub fn valid_tag(tag: &str) -> bool {
         && parts.all(|p| (2..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-/// Tag con un catalogo nella cartella, in ordine.
-pub fn catalog_tags(dir: &Path) -> Vec<String> {
-    let mut tags: Vec<String> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter_map(|f| f.strip_suffix(".json").map(str::to_string))
-                .filter(|t| valid_tag(t))
-                .collect()
-        })
-        .unwrap_or_default();
-    tags.sort();
-    tags
+const CORE_DIR: &str = "core/i18n";
+
+/// Tag con un catalogo del core (incorporato nell'eseguibile), in ordine.
+pub fn catalog_tags() -> Vec<String> {
+    crate::assets::list(CORE_DIR)
+        .into_iter()
+        .filter_map(|f| f.strip_suffix(".json").map(str::to_string))
+        .filter(|t| valid_tag(t))
+        .collect()
 }
 
-fn read(dir: &Path, tag: &str) -> Option<Map<String, Value>> {
-    let text = std::fs::read_to_string(dir.join(format!("{tag}.json"))).ok()?;
-    serde_json::from_str(&text).ok()
+fn read(tag: &str) -> Option<Map<String, Value>> {
+    serde_json::from_slice(&crate::assets::file(&format!("{CORE_DIR}/{tag}.json"))?).ok()
 }
 
 fn meta_text(meta: &Map<String, Value>, key: &str) -> Option<String> {
@@ -57,9 +52,9 @@ fn meta_text(meta: &Map<String, Value>, key: &str) -> Option<String> {
 
 /// Lingue del core con la completezza: % delle chiavi della lingua sorgente tradotte.
 /// Un catalogo del core senza `_meta.name` e `_meta.nativeName` validi è saltato, come in Kelbo 2.
-pub fn languages(core_dir: &Path) -> Vec<Language> {
+pub fn languages() -> Vec<Language> {
     let keys = |tag: &str| -> HashSet<String> {
-        read(core_dir, tag)
+        read(tag)
             .map(|m| {
                 m.into_iter()
                     .map(|(k, _)| k)
@@ -76,10 +71,10 @@ pub fn languages(core_dir: &Path) -> Vec<Language> {
         let have = keys(tag);
         ((source.iter().filter(|k| have.contains(*k)).count() * 100) / source.len()) as u32
     };
-    catalog_tags(core_dir)
+    catalog_tags()
         .into_iter()
         .filter_map(|tag| {
-            let cat = read(core_dir, &tag)?;
+            let cat = read(&tag)?;
             let meta = cat.get("_meta")?.as_object()?;
             let dir = match meta.get("dir") {
                 None => "ltr".to_string(),

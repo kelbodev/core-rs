@@ -5,6 +5,11 @@ use std::path::PathBuf;
 
 pub const DEFAULT_PORT: u16 = 3500;
 
+/// `KELBO_<name>=1` (o `DEVDOCK_<name>=1`).
+pub fn flag(name: &str) -> bool {
+    var_from(name, |k| std::env::var(k).ok()).is_some_and(|v| v == "1")
+}
+
 /// Valore di `KELBO_<name>`, o di `DEVDOCK_<name>` se manca.
 fn var_from(name: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {
     get(&format!("KELBO_{name}")).or_else(|| get(&format!("DEVDOCK_{name}")))
@@ -16,8 +21,6 @@ pub struct Settings {
     /// `KELBO_CONFIG`; senza, `config.json` nella cartella di Kelbo (decisa in M2 con `~/.kelbo`)
     pub config: Option<PathBuf>,
     pub home: Option<PathBuf>,
-    /// `KELBO_ROOT`: cartella con `public/` (in Kelbo 2 la cartella di server.js)
-    pub root: Option<PathBuf>,
 }
 
 impl Settings {
@@ -35,29 +38,7 @@ impl Settings {
             port,
             config: var_from("CONFIG", get).map(PathBuf::from),
             home: var_from("HOME", get).map(PathBuf::from),
-            root: var_from("ROOT", get).map(PathBuf::from),
         }
-    }
-
-    /// Cartella di Kelbo (quella con `public/index.html`): `KELBO_ROOT`, altrimenti quella
-    /// dell'eseguibile o una sopra (`target/debug` durante lo sviluppo), altrimenti quella del
-    /// sorgente con cui è stato compilato.
-    pub fn find_root(&self) -> Option<PathBuf> {
-        let has_public = |d: &std::path::Path| d.join("public").join("index.html").is_file();
-        if let Some(r) = &self.root {
-            return has_public(r).then(|| r.clone());
-        }
-        let exe = std::env::current_exe()
-            .ok()
-            .and_then(|e| e.canonicalize().ok());
-        if let Some(found) = exe
-            .as_deref()
-            .and_then(|e| e.ancestors().skip(1).find(|d| has_public(d)))
-        {
-            return Some(found.to_path_buf());
-        }
-        let built = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        has_public(&built).then_some(built)
     }
 }
 

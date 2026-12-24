@@ -4,15 +4,20 @@ The core of [Kelbo](https://github.com/kelbodev/kelbo) — the local developer d
 
 **Status: early work, not usable yet.** Kelbo 2 (Node.js) is the version to use. See [ROADMAP.md](ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+One executable: `kelbo` opens its own window (the system's web engine, no browser), or with `--headless` runs only the server for a browser tab on `http://localhost:3500`.
+
 ## Build
+
+On Linux the window needs WebKitGTK (Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`); `cargo build --no-default-features` builds the server only.
 
 ```sh
 cargo build --release
 ./target/release/kelbo --version
-KELBO_PORT=3600 ./target/release/kelbo
+KELBO_PORT=3600 ./target/release/kelbo              # window
+KELBO_PORT=3600 ./target/release/kelbo --headless   # server only
 ```
 
-`public/` is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
+`public/` (embedded in the executable) is the frontend of Kelbo 2, copied from the commit recorded in `KELBO2_SOURCE` with `scripts/sync-kelbo2.sh <checkout of Kelbo 2> <ref>`.
 
 ## License
 

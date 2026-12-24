@@ -1,61 +1,142 @@
-//! Kelbo 3: core in Rust. Per ora il server HTTP con la sicurezza e il frontend (M1); API ed
-//! estensioni arrivano con le milestone successive (ROADMAP.md).
+//! Kelbo 3: core in Rust. Un solo eseguibile: server HTTP con il frontend incorporato e, se c'è
+//! uno schermo, una finestra propria (`--headless` per il solo server, es. come servizio).
 
 use kelbo::{VERSION, app, env};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::Duration;
 
-#[tokio::main]
-async fn main() {
-    let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
-        Some("--version" | "-V") => {
-            println!("kelbo {VERSION}");
-            return;
+const HELP: &str = "Uso: kelbo [--headless] [--version]
+
+  --headless   solo il server: l'interfaccia si apre nel browser su http://localhost:<porta>
+
+Variabili: KELBO_PORT (predefinita 3500), KELBO_CONFIG, KELBO_HOME, KELBO_HEADLESS=1";
+
+fn main() {
+    let mut headless = env::flag("HEADLESS");
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--version" | "-V" => return println!("kelbo {VERSION}"),
+            "--help" | "-h" => return println!("kelbo {VERSION}\n\n{HELP}"),
+            "--headless" => headless = true,
+            other => {
+                eprintln!("kelbo: opzione sconosciuta {other} (--help)");
+                std::process::exit(2);
+            }
         }
-        Some("--help" | "-h") => {
-            println!(
-                "kelbo {VERSION}\n\nUso: kelbo [--version]\n\nVariabili: KELBO_PORT (predefinita {}), KELBO_CONFIG, KELBO_HOME, KELBO_ROOT",
-                env::DEFAULT_PORT
-            );
-            return;
-        }
-        Some(other) => {
-            eprintln!("kelbo: opzione sconosciuta {other} (--help)");
-            std::process::exit(2);
-        }
-        None => {}
+    }
+    if !headless && !kelbo_window::available() {
+        eprintln!(
+            "kelbo: nessuno schermo (o finestra non inclusa in questa build): solo il server"
+        );
+        headless = true;
     }
 
     let settings = env::Settings::from_env();
-    let Some(root) = settings.find_root() else {
-        eprintln!("kelbo: cartella public/ non trovata (KELBO_ROOT: la cartella che la contiene)");
-        std::process::exit(1);
-    };
+    let url = format!("http://127.0.0.1:{}/", settings.port);
     // solo localhost, come Kelbo 2: la dashboard non è raggiungibile da altri computer
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, settings.port));
-    let listener = match tokio::net::TcpListener::bind(addr).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("kelbo: porta {} non disponibile: {e}", settings.port);
-            std::process::exit(1);
-        }
-    };
-    let app = app::router(app::AppState::new(settings.port, &root.join("public")));
-    println!("Kelbo {VERSION} su http://localhost:{}", settings.port);
+    let listener =
+        match std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, settings.port))) {
+            Ok(l) => l,
+            Err(e) => {
+                // un altro Kelbo (2 o 3) è già su questa porta: la finestra si apre su quello
+                if is_kelbo(settings.port) {
+                    if headless {
+                        eprintln!("kelbo: Kelbo è già attivo su {url}");
+                        std::process::exit(1);
+                    }
+                    println!("Kelbo è già attivo su {url}: apro la finestra");
+                    return kelbo_window::run(&url, || {});
+                }
+                eprintln!("kelbo: porta {} non disponibile: {e}", settings.port);
+                std::process::exit(1);
+            }
+        };
+    listener
+        .set_nonblocking(true)
+        .expect("socket non bloccante");
+
+    println!("Kelbo {VERSION} → {url}");
     if let Some(c) = &settings.config {
-        println!("configurazione: {}", c.display());
+        println!("Config: {}", c.display());
     }
-    if let Some(h) = &settings.home {
-        println!("cartella di Kelbo: {}", h.display());
+    let state = app::AppState::new(settings.port);
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().expect("runtime tokio");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).expect("listener tokio");
+            let shutdown = async move {
+                tokio::select! {
+                    _ = stop_rx => {}
+                    _ = signal() => {}
+                }
+            };
+            if let Err(e) = app::serve(listener, state, shutdown).await {
+                eprintln!("kelbo: {e}");
+            }
+        });
+        // fermato il server (segnale o finestra chiusa) esce tutto Kelbo, finestra compresa
+        std::process::exit(0);
+    });
+
+    if headless {
+        let _ = server.join();
+        return;
     }
-    let shutdown = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    if let Err(e) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown)
-        .await
+    // la finestra gira sul thread principale (obbligatorio su macOS); chiusa la finestra, Kelbo esce
+    kelbo_window::run(&url, move || {
+        let _ = stop_tx.send(());
+        let _ = server.join();
+    });
+}
+
+// Ctrl+C, e su Unix anche SIGTERM e SIGHUP (chiusura del terminale), come Kelbo 2
+async fn signal() {
+    #[cfg(unix)]
     {
-        eprintln!("kelbo: {e}");
-        std::process::exit(1);
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("SIGTERM");
+        let mut hup = signal(SignalKind::hangup()).expect("SIGHUP");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+            _ = hup.recv() => {}
+        }
     }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+// Risponde come Kelbo? (un'API che c'è sia in Kelbo 2 sia in Kelbo 3)
+fn is_kelbo(port: u16) -> bool {
+    let Ok(mut s) = TcpStream::connect_timeout(
+        &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+        Duration::from_secs(2),
+    ) else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "GET /api/core/i18n/languages HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut text = String::new();
+    let _ = s.take(64 * 1024).read_to_string(&mut text);
+    text.starts_with("HTTP/1.1 200") && text.contains("\"languages\"")
+}
+
+#[cfg(feature = "window")]
+use kelbo::window as kelbo_window;
+
+#[cfg(not(feature = "window"))]
+mod kelbo_window {
+    pub fn available() -> bool {
+        false
+    }
+    pub fn run(_url: &str, _on_close: impl FnOnce()) {}
 }

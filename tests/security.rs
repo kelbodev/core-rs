@@ -3,20 +3,12 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use kelbo::app::{AppState, router};
-use std::path::PathBuf;
 use tower::ServiceExt;
 
 const PORT: u16 = 3555;
 
-fn public() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("public")
-}
-
 async fn send(req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
-    let res = router(AppState::new(PORT, &public()))
-        .oneshot(req)
-        .await
-        .unwrap();
+    let res = router(AppState::new(PORT)).oneshot(req).await.unwrap();
     let status = res.status();
     let headers = res.headers().clone();
     let body = res.into_body().collect().await.unwrap().to_bytes();
