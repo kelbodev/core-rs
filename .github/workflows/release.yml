@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  # le estensioni incluse: per ora quelle di Kelbo 2 al commit di KELBO2_SOURCE (poi extensions-rs)
+  # le estensioni incluse: quelle di extensions-rs al commit di EXTENSIONS_SOURCE
   extensions:
     runs-on: ubuntu-latest
     steps:
@@ -18,21 +18,24 @@ jobs:
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, Cargo.toml $v"; exit 1; }
-      - name: Commit di Kelbo 2 (KELBO2_SOURCE)
+      - name: Commit di extensions-rs (EXTENSIONS_SOURCE)
         id: source
         run: |
-          echo "commit=$(sed -n 's/^commit: //p' KELBO2_SOURCE)" >> "$GITHUB_OUTPUT"
+          echo "repository=$(sed -n 's/^repository: //p' EXTENSIONS_SOURCE)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(sed -n 's/^commit: //p' EXTENSIONS_SOURCE)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          repository: kelbodev/kelbo
+          repository: ${{ steps.source.outputs.repository }}
           ref: ${{ steps.source.outputs.commit }}
-          path: kelbo2
+          path: source
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Estensioni con le loro dipendenze
         run: |
-          cp -R kelbo2/extensions extensions
+          # solo le cartelle con un setting.json (non testkit, tests, node_modules)
+          mkdir extensions
+          for m in source/*/setting.json; do cp -R "$(dirname "$m")" extensions/; done
           for p in extensions/*/package.json; do
             d=$(dirname "$p")
             if grep -q '"dependencies"' "$p"; then

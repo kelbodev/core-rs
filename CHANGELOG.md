@@ -4,6 +4,8 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- The built-in extensions come from [extensions-rs](https://github.com/kelbodev/extensions-rs) (commit in `EXTENSIONS_SOURCE`), where they were moved from Kelbo 2.59.0 unchanged; the release archives carry the same files as before.
+
 ## [3.0.0-alpha.2] - 2026-12-24
 
 Second pre-release, to try the self-update from 3.0.0-alpha.1.
