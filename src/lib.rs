@@ -23,7 +23,9 @@ pub mod projects;
 pub mod routes;
 pub mod security;
 pub mod semver;
+pub mod service;
 pub mod system;
+pub mod update;
 pub mod vault;
 pub mod vault_crypto;
 #[cfg(feature = "window")]

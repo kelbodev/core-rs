@@ -7,10 +7,12 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
 const HELP: &str = "Uso: kelbo [--headless] [--version]
+       kelbo service install | uninstall | status | print
        kelbo ext list | install <url|codice> | update <codice> | remove <codice> | check
        kelbo mcp
 
   --headless   solo il server: l'interfaccia si apre nel browser su http://localhost:<porta>
+  service      avvio all'accesso come servizio dell'utente, senza PM2 (kelbo service per i dettagli)
   ext          estensioni installate (kelbo ext per i dettagli)
   mcp          ponte stdio verso il server MCP di Kelbo (per Claude Desktop e simili)
 
@@ -22,6 +24,11 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("mcp") {
         std::process::exit(kelbo::mcp::bridge());
     }
+    // `kelbo service …`: avvio all'accesso come servizio dell'utente
+    if std::env::args().nth(1).as_deref() == Some("service") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        std::process::exit(kelbo::service::main(&args));
+    }
     // `kelbo ext …`: estensioni installate dalla riga di comando
     if std::env::args().nth(1).as_deref() == Some("ext") {
         let args: Vec<String> = std::env::args().skip(2).collect();
@@ -32,11 +39,32 @@ fn main() {
             "--version" | "-V" => return println!("kelbo {VERSION}"),
             "--help" | "-h" => return println!("kelbo {VERSION}\n\n{HELP}"),
             "--headless" => headless = true,
+            // avviato dal servizio: solo il server, e il riavvio lo fa il gestore dei servizi
+            "--service" => {
+                headless = true;
+                kelbo::update::set_service();
+            }
             other => {
                 eprintln!("kelbo: opzione sconosciuta {other} (--help)");
                 std::process::exit(2);
             }
         }
+    }
+    // Windows: la voce Run avvia un programma con la console; Kelbo riparte senza finestra
+    #[cfg(windows)]
+    if kelbo::update::is_service() && env::var("DETACHED").is_none() {
+        use std::os::windows::process::CommandExt;
+        let exe = std::env::current_exe().expect("eseguibile");
+        let spawned = std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .env("KELBO_DETACHED", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+            .creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000)
+            .spawn();
+        std::process::exit(if spawned.is_ok() { 0 } else { 1 });
     }
     if !headless && !kelbo_window::available() {
         eprintln!(
@@ -48,23 +76,22 @@ fn main() {
     let settings = env::Settings::from_env();
     let url = format!("http://127.0.0.1:{}/", settings.port);
     // solo localhost, come Kelbo 2: la dashboard non è raggiungibile da altri computer
-    let listener =
-        match std::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, settings.port))) {
-            Ok(l) => l,
-            Err(e) => {
-                // un altro Kelbo (2 o 3) è già su questa porta: la finestra si apre su quello
-                if is_kelbo(settings.port) {
-                    if headless {
-                        eprintln!("kelbo: Kelbo è già attivo su {url}");
-                        std::process::exit(1);
-                    }
-                    println!("Kelbo è già attivo su {url}: apro la finestra");
-                    return kelbo_window::run(&url, || {});
+    let listener = match bind(settings.port) {
+        Ok(l) => l,
+        Err(e) => {
+            // un altro Kelbo (2 o 3) è già su questa porta: la finestra si apre su quello
+            if is_kelbo(settings.port) {
+                if headless {
+                    eprintln!("kelbo: Kelbo è già attivo su {url}");
+                    std::process::exit(1);
                 }
-                eprintln!("kelbo: porta {} non disponibile: {e}", settings.port);
-                std::process::exit(1);
+                println!("Kelbo è già attivo su {url}: apro la finestra");
+                return kelbo_window::run(&url, || {});
             }
-        };
+            eprintln!("kelbo: porta {} non disponibile: {e}", settings.port);
+            std::process::exit(1);
+        }
+    };
     listener
         .set_nonblocking(true)
         .expect("socket non bloccante");
@@ -108,9 +135,14 @@ fn main() {
                 tokio::select! {
                     _ = stop_rx => {}
                     _ = signal() => {}
+                    _ = kelbo::update::restart_requested() => {}
                 }
                 // come Kelbo 2: ogni shutdown() delle estensioni (tunnel, processi) prima di uscire
                 let _ = tokio::task::spawn_blocking(move || st.shutdown()).await;
+                // riavvio dall'interfaccia: il servizio riparte da solo, altrimenti ci si rilancia
+                if kelbo::update::restarting() {
+                    kelbo::update::relaunch();
+                }
                 std::process::exit(0);
             };
             if let Err(e) = app::serve(listener, state, shutdown).await {
@@ -130,6 +162,25 @@ fn main() {
         let _ = stop_tx.send(());
         let _ = server.join();
     });
+}
+
+// Rilanciato dal riavvio (`KELBO_RESTART_OF`): la porta si libera appena il Kelbo di prima esce
+fn bind(port: u16) -> std::io::Result<std::net::TcpListener> {
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut tries = if env::var("RESTART_OF").is_some() {
+        120
+    } else {
+        0
+    };
+    loop {
+        match std::net::TcpListener::bind(addr) {
+            Err(_) if tries > 0 => {
+                tries -= 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            r => return r,
+        }
+    }
 }
 
 // Ctrl+C, e su Unix anche SIGTERM e SIGHUP (chiusura del terminale), come Kelbo 2

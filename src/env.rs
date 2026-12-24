@@ -10,6 +10,11 @@ pub fn flag(name: &str) -> bool {
     var_from(name, |k| std::env::var(k).ok()).is_some_and(|v| v == "1")
 }
 
+/// `KELBO_<name>` (o `DEVDOCK_<name>`), se c'è e non è vuota.
+pub fn var(name: &str) -> Option<String> {
+    var_from(name, |k| std::env::var(k).ok()).filter(|v| !v.is_empty())
+}
+
 /// Valore di `KELBO_<name>`, o di `DEVDOCK_<name>` se manca.
 fn var_from(name: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {
     get(&format!("KELBO_{name}")).or_else(|| get(&format!("DEVDOCK_{name}")))
@@ -183,8 +188,10 @@ impl Settings {
     /// Estensioni incluse: `KELBO_EXTENSIONS_DIR`, altrimenti `extensions` accanto all'eseguibile
     pub fn builtin_dir(&self) -> PathBuf {
         self.extensions_dir.clone().unwrap_or_else(|| {
+            // il percorso vero (su macOS current_exe può essere il link in ~/.local/bin)
             std::env::current_exe()
                 .ok()
+                .map(|e| e.canonicalize().unwrap_or(e))
                 .and_then(|e| e.parent().map(|p| p.join("extensions")))
                 .unwrap_or_else(|| PathBuf::from("extensions"))
         })

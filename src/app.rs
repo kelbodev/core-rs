@@ -32,6 +32,8 @@ pub struct AppState {
     pub host: std::sync::RwLock<Option<Arc<crate::host::Host>>>,
     /// Installazione delle estensioni: anteprime, cataloghi, ultimo controllo degli aggiornamenti
     pub installer: crate::install::Installer,
+    /// Aggiornamento di Kelbo stesso dalle release
+    pub updater: crate::update::Updater,
     /// node-host è caduto e si sta riavviando
     pub host_restarting: std::sync::atomic::AtomicBool,
     runtime: std::sync::OnceLock<(tokio::runtime::Handle, std::path::PathBuf)>,
@@ -66,6 +68,7 @@ impl AppState {
             .and_then(|(d, _)| d.parent().map(std::path::Path::to_path_buf))
             .unwrap_or_else(|| crate::env::Settings::from_env().home_dir());
         let state = Arc::new(AppState {
+            updater: crate::update::Updater::new(home.clone()),
             installer: crate::install::Installer::new(home),
             port,
             errors: Errors::core(),
@@ -249,6 +252,7 @@ impl AppState {
         }
         self.extensions.load();
         crate::admin::migrate_legacy(self);
+        self.updater.cleanup();
         // aggiornamenti delle installate: poco dopo l'avvio, poi una volta al giorno
         let weak = Arc::downgrade(self);
         std::thread::spawn(move || {

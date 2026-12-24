@@ -104,3 +104,141 @@ test('kelbo ext con Kelbo in esecuzione: caricata subito', async () => {
     assert.equal((await srv.request('GET', '/api/ext/greet/hi')).status, 404);
   } finally { await srv.stop(); }
 });
+
+// ---- aggiornamento di Kelbo dalle release (al posto del checkout git di Kelbo 2) ----
+const http = require('http');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+// Kelbo copiato in una cartella "installata da una release" (file RELEASE accanto)
+function startApp(dir, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(dir, 'kelbo'), ['--headless'], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const timer = setTimeout(() => reject(new Error(`Kelbo non partito: ${out}`)), 20000);
+    child.stdout.on('data', d => { out += d; if (/Estensioni:/.test(out)) { clearTimeout(timer); resolve(child); } });
+    child.stderr.on('data', d => { out += d; });
+    child.on('exit', c => { clearTimeout(timer); reject(new Error(`Kelbo uscito (${c}): ${out}`)); });
+  });
+}
+async function call(port, method, url, body) {
+  const r = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  if (/^data: /.test(text)) return { status: r.status, events: text.split('\n\n').filter(Boolean).map(p => JSON.parse(p.replace(/^data: /, ''))) };
+  return { status: r.status, json: text ? JSON.parse(text) : null };
+}
+const pidsIn = dir => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(p => {
+  try { return fs.readlinkSync(`/proc/${p}/exe`).startsWith(dir); } catch { return false; }
+}).map(Number);
+
+test('aggiornamento dalle release: controllo, novità, checksum, sostituzione, ritorno indietro, riavvio', { skip: process.platform !== 'linux' }, async () => {
+  const port = await freePort();
+  const home = tmpDir('rs-upd-home-');
+  const base = { KELBO_PORT: String(port), KELBO_CONFIG: path.join(home, 'config.json'), KELBO_HOME: home, HOME: home };
+  // compilato in locale (niente RELEASE): nessun aggiornamento, e il target da usare
+  const local = path.join(tmpDir('rs-upd-local-'));
+  fs.copyFileSync(EXE, path.join(local, 'kelbo')); fs.chmodSync(path.join(local, 'kelbo'), 0o755);
+  let child = await startApp(local, base);
+  let info = (await call(port, 'GET', '/api/core/update')).json;
+  const { target } = info.install;
+  const current = info.current;
+  assert.equal(info.install.release, false);
+  assert.equal((await call(port, 'POST', '/api/core/update/check', {})).json.error, 'not_release');
+  assert.equal((await call(port, 'POST', '/api/core/update', {})).events.at(-1).data.code, 'core.update_not_release');
+  child.kill(); await new Promise(r => child.once('exit', r));
+
+  // archivio della 3.9.0 per questo target
+  const tag = 'v3.9.0', name = `kelbo-${tag}-${target}`;
+  const work = tmpDir('rs-upd-rel-');
+  fs.mkdirSync(path.join(work, name, 'extensions'), { recursive: true });
+  fs.copyFileSync(EXE, path.join(work, name, 'kelbo'));
+  fs.writeFileSync(path.join(work, name, 'RELEASE'), JSON.stringify({ version: '3.9.0', target }));
+  fs.writeFileSync(path.join(work, name, 'extensions', 'nuova.txt'), 'x');
+  execFileSync('tar', ['-czf', `${name}.tar.gz`, name], { cwd: work });
+  const archive = fs.readFileSync(path.join(work, `${name}.tar.gz`));
+  let sums = `${'0'.repeat(64)}  ${name}.tar.gz\n`;
+  const gh = http.createServer((req, res) => {
+    const at = `http://127.0.0.1:${gh.address().port}`;
+    if (req.url.startsWith('/releases?')) {
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify([
+        { tag_name: 'v9.0.0', draft: true, prerelease: false, body: 'bozza', assets: [] },
+        { tag_name: 'v3.9.1x', draft: false, prerelease: false, body: '', assets: [] },
+        { tag_name: tag, draft: false, prerelease: false, body: '- novità della 3.9', published_at: '2027-01-02T10:00:00Z',
+          assets: [{ name: `${name}.tar.gz`, browser_download_url: `${at}/a/${name}.tar.gz` }, { name: 'SHA256SUMS', browser_download_url: `${at}/a/SHA256SUMS` }] },
+      ]));
+    }
+    if (req.url === `/a/${name}.tar.gz`) return res.end(archive);
+    if (req.url === '/a/SHA256SUMS') return res.end(sums);
+    res.statusCode = 404; res.end();
+  });
+  await new Promise(r => gh.listen(0, '127.0.0.1', r));
+  const app = tmpDir('rs-upd-app-');
+  try {
+    fs.copyFileSync(EXE, path.join(app, 'kelbo')); fs.chmodSync(path.join(app, 'kelbo'), 0o755);
+    fs.writeFileSync(path.join(app, 'RELEASE'), JSON.stringify({ version: current, target }));
+    fs.mkdirSync(path.join(app, 'extensions'));
+    fs.writeFileSync(path.join(app, 'extensions', 'vecchia.txt'), 'x');
+    fs.writeFileSync(path.join(app, 'altro.txt'), 'resta');
+    const env = { ...base, KELBO_UPDATE_URL: `http://127.0.0.1:${gh.address().port}` };
+    child = await startApp(app, env);
+    info = (await call(port, 'POST', '/api/core/update/check', {})).json;
+    assert.equal(info.install.release, true);
+    assert.equal(info.available, true);
+    assert.equal(info.latest, '3.9.0');
+    assert.equal(info.tag, tag);
+    assert.equal(info.restart.managed, true);
+    const c = (await call(port, 'GET', `/api/core/update/changelog?tag=${tag}`)).json;
+    assert.equal(c.changelog, '## [3.9.0] - 2027-01-02\n\n- novità della 3.9');
+    assert.equal((await call(port, 'GET', '/api/core/update/changelog?tag=master')).json.code, 'core.update_tag_invalid');
+
+    // checksum sbagliato: rifiutato, niente toccato
+    let r = await call(port, 'POST', '/api/core/update', { tag });
+    assert.deepEqual(r.events.filter(e => e.type === 'step').map(e => e.data.key), ['check', 'fetch', 'verify']);
+    assert.equal(r.events.at(-1).data.code, 'core.update_checksum');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app, 'RELEASE'))).version, current);
+
+    sums = `${crypto.createHash('sha256').update(archive).digest('hex')}  ${name}.tar.gz\n`;
+    r = await call(port, 'POST', '/api/core/update', { tag });
+    assert.deepEqual(r.events.filter(e => e.type === 'step').map(e => e.data.key), ['check', 'fetch', 'verify', 'extract', 'install']);
+    assert.deepEqual(r.events.at(-1), { type: 'done', data: { from: current, to: '3.9.0', tag, restart: info.restart } });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app, 'RELEASE'))).version, '3.9.0');
+    assert.ok(fs.existsSync(path.join(app, 'extensions', 'nuova.txt')));
+    assert.ok(!fs.existsSync(path.join(app, 'extensions', 'vecchia.txt')));
+    assert.equal(fs.readFileSync(path.join(app, 'altro.txt'), 'utf8'), 'resta');
+    assert.ok(!fs.existsSync(path.join(app, '.staging')));
+    assert.equal((await call(port, 'GET', '/api/core/update')).json.previous, current);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'self-update.json'))).previous.version, current);
+
+    // ritorno alla versione di prima
+    r = await call(port, 'POST', '/api/core/update/rollback', {});
+    assert.deepEqual(r.events.at(-1), { type: 'done', data: { from: current, to: current, restart: info.restart } });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(app, 'RELEASE'))).version, current);
+    assert.ok(fs.existsSync(path.join(app, 'extensions', 'vecchia.txt')));
+    assert.equal((await call(port, 'GET', '/api/core/update')).json.previous, null);
+    assert.equal((await call(port, 'POST', '/api/core/update/rollback', {})).events.at(-1).data.code, 'core.update_no_previous');
+
+    // riavvio: questo Kelbo esce, uno nuovo (stessi argomenti) riprende la porta
+    assert.deepEqual((await call(port, 'POST', '/api/core/update/restart', {})).json, { restarting: true, name: 'kelbo' });
+    await new Promise(res => child.once('exit', res));
+    let again = null;
+    for (let i = 0; i < 80 && !again; i++) {
+      await new Promise(res => setTimeout(res, 250));
+      again = await call(port, 'GET', '/api/core/system').catch(() => null);
+    }
+    assert.equal(again?.json.version, current);
+  } finally {
+    if (child.exitCode === null) child.kill();
+    for (const pid of pidsIn(app)) try { process.kill(pid); } catch { /* già uscito */ }
+    gh.close();
+  }
+});
+
+test('kelbo service print: unità systemd con questo eseguibile e le variabili di adesso', { skip: process.platform !== 'linux' }, () => {
+  const home = tmpDir('rs-svc-');
+  const out = execFileSync(EXE, ['service', 'print'], { env: { PATH: process.env.PATH, HOME: home, KELBO_PORT: '3999' }, encoding: 'utf8' });
+  assert.match(out, new RegExp(`ExecStart="${fs.realpathSync(EXE).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}" --service`));
+  assert.match(out, /Environment="KELBO_PORT=3999"/);
+  assert.match(out, /Restart=always/);
+  assert.equal(fs.existsSync(path.join(home, '.config')), false);
+});

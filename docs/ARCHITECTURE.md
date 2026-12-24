@@ -48,11 +48,13 @@ An extension rewritten in Rust is compiled into the core (a crate implementing t
 | `scrypt`, `hkdf`, `sha2`, `aes-gcm` | vault, byte-compatible with Kelbo 2 |
 | `rmcp` | MCP server (Streamable HTTP) |
 | `notify` | file watching (Git, Editor) once those move to Rust |
-| `reqwest` | catalogs, updates of extensions and of Kelbo itself |
+| `ureq` | catalogs, updates of Kelbo itself (system certificates) |
+| `flate2`, `tar`, `zip` | release archives of the self-update |
 
 ## Distribution
 
 - One executable per platform (Linux x64/arm64, macOS x64/arm64, Windows x64) built by CI and attached to the GitHub release `v3.x.y`, with `public/` and `node-host/` embedded (or next to it).
+- Each archive holds `kelbo` (or `kelbo.exe`), `extensions/` (the built-in ones) and `RELEASE` (`{ "version", "target" }`); the install scripts put it in `~/.kelbo/app`. The self-update replaces only those files, keeping the previous ones in `.previous` (renames in the same folder, so the running executable can be replaced on Windows too), and remembers the previous version in `~/.kelbo/self-update.json` as Kelbo 2 does.
 - **No PM2.** The executable runs as a user service (systemd user unit, launchd agent, Windows scheduled task or Startup entry) installed by `kelbo service install`; *Restart* and the self-update replace the executable and restart through the same service.
 - Node.js is needed only while JavaScript extensions are enabled; the Extensions panel says which ones need it.
 
@@ -77,6 +79,8 @@ The extensions built into Kelbo 2 (`npm`, `git`, `tunnels`, `db-client`, `db-mys
 ## Keeping up with Kelbo 2
 
 Kelbo 2 keeps changing while Kelbo 3 is written. What Kelbo 3 takes from it (`public/` now, the built-in extensions for `extensions-rs` later) is copied from one commit by `scripts/sync-kelbo2.sh <checkout of Kelbo 2> [ref]`, which records the source in `KELBO2_SOURCE`; a later sync shows what changed since then (`git diff <recorded commit> <new ref> -- public`), so a change to the frontend made in 2.x is brought over on purpose, not lost.
+
+`public/` also has changes of its own, which a sync (it replaces the whole folder) must keep: the row of Kelbo in the Extensions panel (`public/core/self-update.js`) and the `core.update.*` / `core.errors.update_*` keys of the core's catalogs describe an installation from a release and a restart without PM2. After a sync, `git diff -- public` shows them next to what came from Kelbo 2.
 
 ## What is not decided yet
 

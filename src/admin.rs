@@ -28,6 +28,38 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/extensions-admin/{code}/update", post(update))
         .route("/extensions-admin/{code}/restore", post(restore))
         .route("/extensions-admin/{code}", delete(remove))
+        // ---- aggiornamento di Kelbo stesso (release di GitHub) ----
+        .route("/update", get(|State(s): S| async move { blocking(&s, |s| Ok(axum::Json(s.updater.info()))).await }).post(self_update))
+        .route(
+            "/update/check",
+            post(|State(s): S| async move {
+                blocking(&s, |s| {
+                    s.updater.check();
+                    let _ = s.events.emit("core", "updates", Value::Null);
+                    Ok(axum::Json(s.updater.info()))
+                })
+                .await
+            }),
+        )
+        .route(
+            "/update/changelog",
+            get(|State(s): S, RawQuery(q): RawQuery| async move {
+                let tag = crate::routes::query(&q, "tag");
+                blocking(&s, move |s| s.updater.changelog(&s.errors, tag.as_deref()).map(axum::Json)).await
+            }),
+        )
+        .route("/update/rollback", post(self_rollback))
+        .route(
+            "/update/restart",
+            post(|| async {
+                // la risposta parte prima che Kelbo si fermi
+                tokio::spawn(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    crate::update::request_restart();
+                });
+                axum::Json(json!({ "restarting": true, "name": "kelbo" }))
+            }),
+        )
         // cosa si fermerebbe riavviando Kelbo (`running()` delle estensioni)
         .route(
             "/update/running",
@@ -159,6 +191,8 @@ pub fn migrate_legacy(s: &AppState) {
 pub fn run_check(s: &AppState) -> Value {
     let fresh = installer(s).check_updates(&s.errors, None);
     *installer(s).updates.lock().expect("aggiornamenti") = fresh.clone();
+    // anche Kelbo stesso, come Kelbo 2 (un evento solo: il pannello rilegge tutto)
+    s.updater.check();
     let _ = s.events.emit("core", "updates", Value::Null);
     fresh
 }
@@ -516,6 +550,45 @@ fn error_event(e: &ApiError) -> Value {
     } else {
         json!({ "error": e.message, "code": e.code, "params": e.params })
     }
+}
+
+/// Aggiornamento (o ritorno indietro) di Kelbo con l'avanzamento in streaming, come Kelbo 2
+fn self_stream(s: Arc<AppState>, rollback: bool, tag: Option<String>) -> Response {
+    let (tx, rx) = tokio::sync::mpsc::channel(256);
+    tokio::task::spawn_blocking(move || {
+        let sse = Sse(tx);
+        let step =
+            |key: &str, params: Value| sse.send("step", json!({ "key": key, "params": params }));
+        let r = if rollback {
+            s.updater.rollback(&s.errors, &step)
+        } else {
+            s.updater.update(&s.errors, tag.as_deref(), &step, &|t| {
+                sse.send("log", json!(t))
+            })
+        };
+        match r {
+            Ok(done) => {
+                let _ = s.events.emit("core", "updates", Value::Null);
+                sse.send("done", done)
+            }
+            Err(e) => sse.send("error", error_event(&e)),
+        }
+    });
+    let mut res = crate::events::sse_response(rx);
+    *res.status_mut() = StatusCode::OK;
+    res.into_response()
+}
+
+async fn self_update(State(s): S, JsonBody(b): JsonBody) -> Response {
+    let tag = b
+        .get("tag")
+        .filter(|v| crate::js::truthy(Some(v)))
+        .map(crate::js::string_of);
+    self_stream(s, false, tag)
+}
+
+async fn self_rollback(State(s): S) -> Response {
+    self_stream(s, true, None)
 }
 
 // Installazione dell'anteprima { id }, con l'avanzamento in streaming; poi caricata a caldo
