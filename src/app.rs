@@ -207,8 +207,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/ext/{*rest}",
             axum::routing::any(
-                |axum::extract::State(s): axum::extract::State<Arc<AppState>>, req: Request| {
-                    crate::host::proxy(s, req)
+                |axum::extract::State(s): axum::extract::State<Arc<AppState>>, req: Request| async move {
+                    // estensioni in Rust nel processo, le altre verso node-host
+                    match crate::native::dispatch(s.clone(), req).await {
+                        Ok(res) => res,
+                        Err(req) => crate::host::proxy(s, req).await,
+                    }
                 },
             ),
         )

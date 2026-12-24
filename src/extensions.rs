@@ -103,6 +103,8 @@ pub struct Extensions {
     inner: Mutex<Inner>,
     /// copia dell'elenco per chi legge mentre un'estensione si avvia (tratti, rotte)
     snapshot: RwLock<Arc<Vec<Ext>>>,
+    /// backend in Rust avviati, per codice (`crate::native`)
+    native: RwLock<HashMap<String, crate::native::Running>>,
 }
 
 #[derive(Default)]
@@ -199,6 +201,7 @@ impl Extensions {
             unavailable: RwLock::new("node-host non disponibile".into()),
             inner: Mutex::new(Inner::default()),
             snapshot: RwLock::new(Arc::new(vec![])),
+            native: RwLock::new(HashMap::new()),
         }
     }
 
@@ -213,6 +216,7 @@ impl Extensions {
             e.state != "disabled"
                 && !off.contains(&e.code().to_string())
                 && js::truthy(e.manifest.get("backend"))
+                && !crate::native::wanted(&e.manifest)
         })
     }
 
@@ -484,6 +488,27 @@ impl Extensions {
             inner.all[i].started = true;
             return;
         }
+        // backend in Rust compilato nel core: niente node-host
+        if crate::native::wanted(&inner.all[i].manifest) {
+            match crate::native::start(&inner.all[i]) {
+                Ok(running) => {
+                    self.native
+                        .write()
+                        .expect("native")
+                        .insert(code.clone(), running);
+                    self.claim_config(&inner.all[i], &HashMap::new());
+                    inner.all[i].backend = Some(Started::default());
+                    inner.all[i].started = true;
+                }
+                Err(msg) => {
+                    self.stop(inner, i);
+                    let e = &mut inner.all[i];
+                    e.state = "disabled".into();
+                    e.error = Some(format!("backend: {msg}"));
+                }
+            }
+            return;
+        }
         let backend = self.backend.read().expect("backend").clone();
         let result = match backend {
             Some(b) => {
@@ -518,7 +543,10 @@ impl Extensions {
 
     fn stop(&self, inner: &mut Inner, i: usize) {
         let code = inner.all[i].code().to_string();
-        if inner.all[i].backend.is_some()
+        let native = self.native.write().expect("native").remove(&code);
+        if let Some(n) = native {
+            n.ext.shutdown();
+        } else if inner.all[i].backend.is_some()
             && let Some(b) = self.backend.read().expect("backend").clone()
         {
             b.stop(&code);
@@ -720,7 +748,7 @@ impl Extensions {
             .expect("estensioni")
             .all
             .iter()
-            .filter(|e| e.started && e.backend.is_some())
+            .filter(|e| e.started && e.backend.is_some() && !crate::native::wanted(&e.manifest))
             .map(|e| e.code().to_string())
             .collect();
         for c in &codes {
@@ -735,6 +763,11 @@ impl Extensions {
         for c in codes {
             let _ = self.reload_with(c, true);
         }
+    }
+
+    /// Il backend in Rust avviato di un'estensione
+    pub fn native(&self, code: &str) -> Option<crate::native::Running> {
+        self.native.read().expect("native").get(code).cloned()
     }
 
     /// Le estensioni come sono adesso (copia)

@@ -287,3 +287,46 @@ test('kelbo open: solo la finestra su un Kelbo già attivo, mai un server', asyn
   assert.match(r.stderr, /porta non valida/);
   assert.equal(run(['--altro']).status, 2);
 });
+
+// ---- estensioni in Rust compilate nel core ----
+
+test('backend nativo: solo per le incluse con il codice compilato e i gestori che esistono', async () => {
+  const routes = [{ method: 'GET', path: '/projects', handler: 'projects' }];
+  const native = (code, r = routes) => ({ 'setting.json': manifest(code, { devdock: '^2.0', backend: { native: true, routes: r } }) });
+  const state = async (srv, code) => (await srv.request('GET', '/api/core/extensions')).json.find(e => e.code === code);
+
+  // inclusa con il codice compilato: le rotte rispondono nel processo
+  let dir = tmpDir();
+  writeExtension(dir, 'env', native('env'));
+  writeExtension(dir, 'sconosciuta', native('sconosciuta'));
+  let srv = await startServer({ projects: [] }, { extensions: dir });
+  try {
+    assert.equal((await state(srv, 'env')).state, 'ok');
+    const r = await srv.request('GET', '/api/ext/env/projects');
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.json, []);
+    assert.equal((await srv.request('GET', '/api/ext/env/nulla')).status, 404);
+    const u = await state(srv, 'sconosciuta');
+    assert.equal(u.state, 'disabled');
+    assert.match(u.error, /backend nativo non presente/);
+  } finally { srv.stop(); }
+
+  // un gestore del manifest che il codice compilato non ha
+  dir = tmpDir();
+  writeExtension(dir, 'env', native('env', [...routes, { method: 'GET', path: '/x', handler: 'inesistente' }]));
+  srv = await startServer({ projects: [] }, { extensions: dir });
+  try {
+    assert.match((await state(srv, 'env')).error, /gestori mancanti: inesistente/);
+  } finally { srv.stop(); }
+
+  // installata: non prende il codice compilato di un'inclusa
+  const inst = tmpDir();
+  writeExtension(inst, 'env', native('env'));
+  srv = await startServer({ projects: [] }, { extensions: null, install: [path.join(inst, 'env')] });
+  try {
+    const e = await state(srv, 'env');
+    assert.equal(e.state, 'disabled');
+    assert.match(e.error, /solo per le estensioni incluse/);
+    assert.equal((await srv.request('GET', '/api/ext/env/projects')).status, 404);
+  } finally { srv.stop(); }
+});

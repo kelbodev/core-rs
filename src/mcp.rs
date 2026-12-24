@@ -148,7 +148,7 @@ fn instructions(tools: &[Tool]) -> String {
 }
 
 /// Errore come errore dello strumento, con il codice delle API
-fn tool_error(e: ApiError) -> Value {
+pub fn tool_error(e: ApiError) -> Value {
     let body = e.body();
     let text = match body["code"].as_str() {
         Some(c) => format!("[{c}] {}", crate::js::string(body.get("error"))),
@@ -170,6 +170,9 @@ fn call_tool(state: &AppState, tools: &[Tool], name: &Value, args: Value) -> Val
                 .error(StatusCode::NOT_FOUND, "mcp_tool_unknown", p),
         );
     };
+    if let Some(out) = crate::native::call_tool(state, &t.extension, &t.handler, args.clone()) {
+        return out;
+    }
     let Some(host) = state.host.read().expect("host").clone() else {
         return tool_error(state.errors.internal("node-host non è attivo"));
     };

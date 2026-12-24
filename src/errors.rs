@@ -166,6 +166,18 @@ impl Errors {
         }
     }
 
+    /// Errori di un'estensione: catalogo `<cartella>/i18n/it.json`, chiavi `errors.<nome>`, codici
+    /// `<estensione>.<nome>` (`ctx.error()` di Kelbo 2)
+    pub fn extension(code: &str, dir: &std::path::Path) -> Self {
+        let file =
+            std::fs::read(dir.join("i18n").join(format!("{SOURCE_LANG}.json"))).unwrap_or_default();
+        Errors {
+            ns: code.into(),
+            prefix: "errors.".into(),
+            catalog: Catalog::parse(&file),
+        }
+    }
+
     pub fn message(&self, name: &str, params: &Map<String, Value>) -> String {
         match self.catalog.get(&format!("{}{}", self.prefix, name)) {
             Some(t) => format(t, params),

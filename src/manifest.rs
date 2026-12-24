@@ -219,7 +219,8 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
     let backend = f("backend");
     if present(backend) {
-        if !is_file(get(backend, "module")) {
+        // "native": true → backend in Rust compilato nel core (crate::native), senza modulo
+        if get(backend, "native") != Some(&Value::Bool(true)) && !is_file(get(backend, "module")) {
             fail!("\"backend.module\" deve essere un file nella cartella");
         }
         let Some(routes) = list_or_empty(get(backend, "routes")) else {

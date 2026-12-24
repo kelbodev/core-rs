@@ -43,6 +43,11 @@ jobs:
             fi
           done
           find extensions -name tests -type d -prune -exec rm -rf {} +
+          # estensioni in Rust: il codice è compilato nell'eseguibile, nella cartella restano
+          # manifest, frontend e traduzioni
+          for m in extensions/*/Cargo.toml; do
+            if [ -f "$m" ]; then rm -rf "$(dirname "$m")/src" "$m"; fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: extensions

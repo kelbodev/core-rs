@@ -19,6 +19,14 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      # le estensioni in Rust compilate e le cartelle della release vengono dallo stesso commit
+      - name: estensioni allo stesso commit di EXTENSIONS_SOURCE
+        shell: bash
+        run: |
+          commit=$(sed -n 's/^commit: //p' EXTENSIONS_SOURCE)
+          revs=$(grep 'kelbodev/extensions-rs' Cargo.toml | sed -n 's/.*rev = "\([0-9a-f]*\)".*/\1/p' | sort -u)
+          echo "EXTENSIONS_SOURCE $commit, Cargo.toml $revs"
+          [ "$revs" = "$commit" ]
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --no-default-features --all-targets -- -D warnings
       - run: cargo test --workspace

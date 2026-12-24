@@ -4,6 +4,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- Built-in extensions written in Rust are compiled into the executable (`src/native.rs`, crates from [extensions-rs](https://github.com/kelbodev/extensions-rs) at the commit in `EXTENSIONS_SOURCE`): their routes and MCP tools are answered in-process, without `node-host`. Their manifest says `"backend": { "native": true }`; only a built-in extension can use the compiled code.
+- `env` is the first: rewritten in Rust with the same API, answers and errors as before, so Node.js is no longer needed for it.
+
 ## [3.0.0-alpha.3] - 2026-12-24
 
 Third pre-release: the window on Linux, `kelbo open`, and the built-in extensions from extensions-rs.

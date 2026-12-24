@@ -19,6 +19,7 @@ pub mod js;
 pub mod layout;
 pub mod manifest;
 pub mod mcp;
+pub mod native;
 pub mod projects;
 pub mod routes;
 pub mod security;

@@ -46,10 +46,19 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M5.3** Built-in extensions moved to [extensions-rs](https://github.com/kelbodev/extensions-rs): the nine of Kelbo 2.59.0 as they are, with their tests running against Kelbo 3 (`testkit.js`) and in CI against the latest release; the release workflow bundles the commit in `EXTENSIONS_SOURCE` instead of Kelbo 2's `extensions/`
 - [x] **M5.4** Linux without WebKitGTK: the window is the separate executable `kelbo-window`, so `kelbo` starts as the server where WebKitGTK is missing (WSL without WSLg, servers, CI); `kelbo open` opens only the window on a Kelbo already running (Windows on Kelbo in WSL); WSL in [docs/MIGRATION.md](docs/MIGRATION.md)
 
+## M6 — Built-in extensions in Rust
+
+Each built-in extension rewritten in Rust in `extensions-rs` and compiled into the core, with the same HTTP API, `config.json` sections, translations and MCP tools (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#rust-extensions)).
+
+- [x] **M6.1** The contract for extensions in Rust (`kelbo-ext` in `extensions-rs/api`, `src/native.rs`: start, routes in-process, errors from the extension's catalog, MCP tools) and the first one, `env`: same answers as the JavaScript version (compared byte for byte with Kelbo 2), its tests unchanged
+- [ ] **M6.2** `tunnels` (processes `ssh`/`autossh`, config sections, `running()`, project links)
+- [ ] **M6.3** `npm`, `git`, `mock-server`, `http-client`, `dashboard`
+- [ ] **M6.4** `db-client` and `db-mysql` (the last ones that need npm packages); then Node.js is needed only for installed extensions
+
 ## After 3.0.0: native interface
 
 The basic functions of the shell rewritten as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel); the sections of the extensions stay web pages in the webview. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
 
 ## Then
 
-Rewriting extensions in Rust (in `extensions-rs`), starting where Rust gives the most: search and replace in the project and the file watcher of the Editor, Git, the terminal (`portable-pty`), Docker, tunnels, databases.
+Rewriting the installable extensions of kelbo-extensions in Rust where Rust gives the most: search and replace in the project and the file watcher of the Editor, the terminal (`portable-pty`), Docker.
