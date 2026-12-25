@@ -381,3 +381,56 @@ test('backend nativo: servizi per le estensioni JavaScript, sezioni di config e 
     assert.deepEqual(imp.json.params, { section: 'groups', error: '(cfg.servers || []).map is not a function' });
   } finally { srv.stop(); }
 });
+
+// ---- estensioni installate in Rust (M7.2): l'eseguibile scaricato dalla release del tag ----
+test('installazione: eseguibile dalla release del tag, controllato con SHA256SUMS', async () => {
+  const http = require('http');
+  const repo = tmpDir('rs-bin-repo-');
+  git(repo, 'init', '-q', '-b', 'main');
+  const rel = (code, version) => {
+    writeExtension(repo, code, {
+      'setting.json': manifest(code, { version, kelbo: '>=3', kelbo3: '>=3.0.0-alpha.1', backend: { executable: code, routes: [{ method: 'GET', path: '/x', handler: 'x' }] } }),
+    });
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', `${code} ${version}`); git(repo, 'tag', `${code}@${version}`);
+  };
+  rel('binok', '1.0.0'); rel('binbad', '1.0.0'); rel('binnone', '1.0.0');
+  const port0 = await freePort();
+  const target = (await (async () => { const s = await startServer({ projects: [] }, { extensions: null }); try { return (await s.request('GET', '/api/core/update')).json.install.target; } finally { await s.stop(); } })());
+  const exe = n => (target.includes('windows') ? `${n}-${target}.exe` : `${n}-${target}`);
+  const bytes = Buffer.from('non un vero eseguibile\n');
+  const sha = require('crypto').createHash('sha256').update(bytes).digest('hex');
+  const seen = [];
+  const assets = http.createServer((req, res) => {
+    seen.push(decodeURIComponent(req.url));
+    const [, tag, file] = decodeURIComponent(req.url).split('/');
+    if (file === 'SHA256SUMS') { res.end(tag === 'binok@1.0.0' ? `${sha}  ${exe('binok')}\n` : tag === 'binbad@1.0.0' ? `${'0'.repeat(64)}  ${exe('binbad')}\n` : `${sha}  altro\n`); return; }
+    if (file === exe('binok') || file === exe('binbad')) { res.end(bytes); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => assets.listen(port0, '127.0.0.1', r));
+  const srv = await startServer({ projects: [] }, { extensions: null, env: { KELBO_EXT_ASSETS_URL: `http://127.0.0.1:${port0}/` } });
+  try {
+    const install = async code => {
+      const p = await srv.request('POST', '/api/core/extensions-admin/preview', { body: { source: repo, folder: code } });
+      assert.equal(p.status, 200, p.text);
+      assert.equal(p.json.compatible, true, 'kelbo3 confrontato con la versione di Kelbo 3');
+      return (await srv.request('POST', '/api/core/extensions-admin/install', { body: { id: p.json.id } })).events;
+    };
+    let ev = await install('binok');
+    assert.ok(ev.some(e => e.type === 'step' && e.data.key === 'binary'), JSON.stringify(ev));
+    assert.ok(ev.find(e => e.type === 'done'), JSON.stringify(ev.at(-1)));
+    const file = path.join(srv.home, 'extensions', 'binok', 'bin', target.includes('windows') ? 'binok.exe' : 'binok');
+    assert.deepEqual(fs.readFileSync(file), bytes);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o755);
+    assert.ok(seen.includes(`/binok@1.0.0/${exe('binok')}`), seen.join(' '));
+
+    ev = await install('binbad');
+    assert.equal(ev.at(-1).data.code, 'core.ext_binary_failed', JSON.stringify(ev.at(-1)));
+    assert.match(ev.at(-1).data.error, /checksum/);
+    ev = await install('binnone');
+    assert.equal(ev.at(-1).data.code, 'core.ext_binary_unavailable', JSON.stringify(ev.at(-1)));
+    for (const c of ['binbad', 'binnone']) assert.equal(fs.existsSync(path.join(srv.home, 'extensions', c)), false, `${c} non installata`);
+  } finally {
+    await srv.stop(); assets.close();
+  }
+});

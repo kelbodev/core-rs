@@ -589,7 +589,11 @@ impl Drop for Busy<'_> {
     }
 }
 
-fn download(url: &str, limit: u64, progress: &dyn Fn(String)) -> Result<Vec<u8>, String> {
+pub(crate) fn download(
+    url: &str,
+    limit: u64,
+    progress: &dyn Fn(String),
+) -> Result<Vec<u8>, String> {
     if !url_ok(url) {
         return Err(format!("indirizzo non ammesso: {url}"));
     }

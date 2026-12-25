@@ -5,6 +5,7 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 ## [Unreleased]
 
 - Installed extensions written in Rust: an extension whose manifest says `"backend": { "executable": "<name>" }` brings its own executable in `bin/` (built with `kelbo-ext-process` of extensions-rs) and Kelbo runs it as a process of its own, one per extension (`src/process.rs`): routes, errors from its catalog, streams, downloads, MCP tools, `config.json` sections, services, providers, events and vault hooks go over a JSON-RPC connection on `127.0.0.1`, with a secret per start. Stopped when the extension is disabled or Kelbo stops, restarted after a crash (its routes answer `502` meanwhile). See docs/ARCHITECTURE.md.
+- Installing an extension written in Rust downloads its executable for this system from the release of the extension's tag (`<name>-<target>[.exe]`) and checks it against the release's `SHA256SUMS` (new install step "Executable for this system", errors `ext_binary_unavailable` and `ext_binary_failed`); a folder that already has it keeps its own.
 - `"kelbo3"` in a manifest: the range of Kelbo 3 versions an extension needs, checked instead of `kelbo` (which stays the range of the Kelbo 2 contract), so a version for Kelbo 3 only (`"kelbo": ">=3"`) is never picked by Kelbo 2.
 
 ## [3.0.0-alpha.4] - 2026-12-25

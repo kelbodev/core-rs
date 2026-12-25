@@ -838,6 +838,11 @@ impl Installer {
                         )
                     })?;
                 }
+                if let Some(name) = crate::process::executable(&p.manifest) {
+                    progress.step("binary");
+                    let log = |t: String| progress.log(t);
+                    fetch_executable(errors, &p, &name, &log)?;
+                }
                 progress.step("copy");
                 std::fs::create_dir_all(&installed).map_err(io)?;
                 copy_dir(&p.ext_dir, &tmp).map_err(io)?;
@@ -1133,6 +1138,119 @@ impl Installer {
             "extensions": exts,
         })
     }
+}
+
+/// Nome dell'asset dell'eseguibile di un'estensione per questo target: `<name>-<target>[.exe]`
+pub fn executable_asset(name: &str, target: &str) -> String {
+    if target.contains("windows") {
+        format!("{name}-{target}.exe")
+    } else {
+        format!("{name}-{target}")
+    }
+}
+
+/// Indirizzo dei file della release di un tag: `KELBO_EXT_ASSETS_URL/<tag>` (test, mirror) o la
+/// release GitHub del repository (`https://github.com/<owner>/<repo>/releases/download/<tag>`)
+pub fn release_assets_url(repo: &str, tag: &str) -> Option<String> {
+    let enc: String = tag
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'~') {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    if let Ok(base) = std::env::var("KELBO_EXT_ASSETS_URL")
+        && !base.is_empty()
+    {
+        return Some(format!("{}/{enc}", base.trim_end_matches('/')));
+    }
+    let repo = renamed_repo(repo);
+    let rest = repo
+        .strip_prefix("https://github.com/")
+        .or_else(|| repo.strip_prefix("git@github.com:"))
+        .or_else(|| repo.strip_prefix("ssh://git@github.com/"))?;
+    let rest = rest.trim_end_matches('/');
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let (owner, name) = rest.split_once('/')?;
+    let ok = |x: &str| {
+        !x.is_empty()
+            && !x.starts_with('.')
+            && x.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    (ok(owner) && ok(name))
+        .then(|| format!("https://github.com/{owner}/{name}/releases/download/{enc}"))
+}
+
+/// L'eseguibile di un'estensione in Rust (`backend.executable`) in `bin/` della cartella in staging:
+/// già presente (cartella locale, repository che lo contiene) o scaricato per questo target dalla
+/// release del tag, controllato con `SHA256SUMS` della stessa release
+fn fetch_executable(
+    errors: &Errors,
+    p: &Staged,
+    name: &str,
+    log: &dyn Fn(String),
+) -> Result<(), ApiError> {
+    let Some(file) = crate::process::path_of(&p.ext_dir, name) else {
+        return Err(errors.error(
+            StatusCode::BAD_REQUEST,
+            "ext_manifest_invalid",
+            params(&[("error", json!("backend.executable"))]),
+        ));
+    };
+    if file.is_file() {
+        return Ok(());
+    }
+    let target = crate::update::TARGET;
+    let asset = executable_asset(name, target);
+    let unavailable = || {
+        errors.error(
+            StatusCode::NOT_FOUND,
+            "ext_binary_unavailable",
+            params(&[("file", json!(asset)), ("target", json!(target))]),
+        )
+    };
+    let Some(tag) = &p.tag else {
+        return Err(unavailable());
+    };
+    let Some(base) = release_assets_url(&p.src.repo, tag) else {
+        return Err(unavailable());
+    };
+    let failed = |e: String| {
+        errors.error(
+            StatusCode::BAD_GATEWAY,
+            "ext_binary_failed",
+            params(&[("file", json!(asset)), ("error", json!(tail(&e, 500)))]),
+        )
+    };
+    let sums = crate::update::download(&format!("{base}/SHA256SUMS"), 1 << 20, &|_| {})
+        .map_err(|e| failed(format!("SHA256SUMS: {e}")))?;
+    let Some(expected) = crate::update::checksum_of(&String::from_utf8_lossy(&sums), &asset) else {
+        return Err(unavailable());
+    };
+    log(asset.clone());
+    let bytes = crate::update::download(&format!("{base}/{asset}"), 512 << 20, &|t| log(t))
+        .map_err(failed)?;
+    use sha2::{Digest, Sha256};
+    let got: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if got != expected {
+        return Err(failed(format!("checksum {got} ≠ {expected}")));
+    }
+    let io = |e: std::io::Error| errors.internal(&e.to_string());
+    std::fs::create_dir_all(file.parent().expect("bin")).map_err(io)?;
+    std::fs::write(&file, &bytes).map_err(io)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
+    }
+    Ok(())
 }
 
 fn previous_of(e: &Value) -> Value {
