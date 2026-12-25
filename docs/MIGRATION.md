@@ -12,7 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | 
 irm https://raw.githubusercontent.com/kelbodev/core-rs/main/install.ps1 | iex            # Windows
 ```
 
-Kelbo goes in `~/.kelbo/app`, the command in `~/.local/bin` (add it to the `PATH` if the script says so: `fish_add_path ~/.local/bin` in fish). Node.js is still needed: the built-in extensions are still the JavaScript ones of Kelbo 2. Intel Macs have no release build: build Kelbo from source there (`cargo build --release`).
+Kelbo goes in `~/.kelbo/app`, the command in `~/.local/bin` (add it to the `PATH` if the script says so: `fish_add_path ~/.local/bin` in fish). Node.js is needed only for installed extensions with a JavaScript backend (the official ones from kelbo-extensions, such as the editor and the PostgreSQL engine): the built-in extensions are compiled into the executable. Intel Macs have no release build: build Kelbo from source there (`cargo build --release`).
 
 ## 2. Configuration
 

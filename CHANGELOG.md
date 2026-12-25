@@ -4,6 +4,10 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.4] - 2026-12-25
+
+Fourth pre-release: every built-in extension is compiled into the executable, so Node.js is needed only for installed extensions.
+
 - Built-in extensions written in Rust are compiled into the executable (`src/native.rs`, crates from [extensions-rs](https://github.com/kelbodev/extensions-rs) at the commit in `EXTENSIONS_SOURCE`): their routes and MCP tools are answered in-process, without `node-host`. Their manifest says `"backend": { "native": true }`; only a built-in extension can use the compiled code.
 - `env` is the first: rewritten in Rust with the same API, answers and errors as before, so Node.js is no longer needed for it.
 - `tunnels` in Rust too: `ssh`/`autossh` processes, reconnection, groups and servers, logs and events as before. `db-client` and `npm`, still in JavaScript, use its services as before (`ctx.require('tunnels')`), and the transports of JavaScript extensions (e.g. Kubernetes port-forward) keep working: `node-host` runs them for the Rust code (`provider.*`, `service.*` in docs/NODE-HOST.md).

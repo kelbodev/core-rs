@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "kelbo"
-version = "3.0.0-alpha.3"
+version = "3.0.0-alpha.4"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "kelbo-window"
-version = "3.0.0-alpha.3"
+version = "3.0.0-alpha.4"
 dependencies = [
  "png",
  "tao",
