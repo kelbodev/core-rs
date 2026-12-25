@@ -55,10 +55,19 @@ Each built-in extension rewritten in Rust in `extensions-rs` and compiled into t
 - [x] **M6.3** `npm`, `git`, `mock-server`, `http-client`, `dashboard`
 - [x] **M6.4** `db-client` and `db-mysql` (the last ones that need npm packages); then Node.js is needed only for installed extensions
 
+## M7 — Installed extensions in Rust
+
+The extensions of kelbo-extensions rewritten in Rust stay installable and removable: each one is a small executable of its own, built for every target by the CI of kelbo-extensions and downloaded with the extension. The same crate code as a built-in extension (`kelbo-ext`), run in its own process instead of compiled in (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#installed-extensions-in-rust)). Node.js keeps running the JavaScript ones.
+
+- [ ] **M7.1** The process contract: `kelbo-ext-process` in extensions-rs (`run(create)`: the `Ctx` of the extension over JSON-RPC to the core, the core's calls to `Extension` served), `src/process.rs` in the core (the executable started, stopped and restarted after a crash; routes, streams, downloads, MCP tools, sections, services, providers, events, vault hooks through the same code as the compiled-in ones). Manifest: `"backend": { "executable": "<name>", "routes": [...] }`, the executable in `bin/` of the extension folder. Tested with an example extension built in CI
+- [ ] **M7.2** Install and update: the executable for the running target downloaded from the release of the extension's tag (`<code>@<version>`, asset `<name>-<target>[.exe]`, checked against the release's `SHA256SUMS`), kept on update and restore as the rest of the folder; versions for Kelbo 3 only say so in `kelbo` (a range Kelbo 2 cannot satisfy, `>=3.0.0-…`, checked against the version of Kelbo 3), so Kelbo 2 keeps the last JavaScript version
+- [ ] **M7.3** kelbo-extensions: Cargo workspace, CI building the executables for the four targets, releases with the assets, tests against Kelbo 3
+- [ ] **M7.4** The most used: `notes`, `ports`, `pm2`, `monitor`, `toolbox`, `script`, `terminal` (`portable-pty`), `editor` (with its language-server manager; the `lsp-*` providers stay JavaScript, the language servers are Node.js programs anyway)
+
 ## After 3.0.0: native interface
 
 The basic functions of the shell rewritten as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel); the sections of the extensions stay web pages in the webview. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
 
 ## Then
 
-Rewriting the installable extensions of kelbo-extensions in Rust where Rust gives the most: search and replace in the project and the file watcher of the Editor, the terminal (`portable-pty`), Docker.
+The other installable extensions in Rust (M7): the database engines (`db-postgres`, `db-sqlite`, `db-mssql`, `db-oracle`, `mongo-client`, `db-diagram`), `docker`, `kubectl`, `angular-cli`, `swagger`, `color-picker`.
