@@ -96,7 +96,8 @@ function toRust(v) {
   if (Array.isArray(v)) return v.map(x => { const r = toRust(x); return r === undefined ? null : r; });
   if (v !== null && typeof v === 'object') {
     if (typeof v.toJSON === 'function') return toRust(v.toJSON());
-    const out = {};
+    // un Error (es. ctx.error(…) restituito come valore): il messaggio non è enumerabile, va in $error
+    const out = v instanceof Error ? { $error: String(v.message) } : {};
     for (const [k, x] of Object.entries(v)) { const r = toRust(x); if (r !== undefined) out[k] = r; }
     return out;
   }
