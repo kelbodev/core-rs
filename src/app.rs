@@ -123,9 +123,14 @@ impl AppState {
                     let weak = Arc::downgrade(self);
                     let (code, id) = (code.clone(), id.clone());
                     Some(Arc::new(move |dir: &std::path::Path| {
-                        let host = weak
-                            .upgrade()
-                            .and_then(|s| s.host.read().expect("host").clone());
+                        let Some(state) = weak.upgrade() else {
+                            return false;
+                        };
+                        // un'estensione in Rust (compilata o eseguibile) risponde da sé
+                        if let Some(r) = state.extensions.native(&code) {
+                            return r.ext.detect_trait(&id, dir);
+                        }
+                        let host = state.host.read().expect("host").clone();
                         host.and_then(|h| {
                             h.call(
                                 "trait.detect",

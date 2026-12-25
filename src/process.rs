@@ -753,6 +753,11 @@ impl Extension for RemoteExt {
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
     }
+    fn detect_trait(&self, id: &str, dir: &Path) -> bool {
+        self.remote
+            .call("ext.detectTrait", json!({ "id": id, "dir": dir }))
+            .is_ok_and(|v| v == true)
+    }
     fn serves_providers(&self) -> bool {
         self.serves_providers
     }
