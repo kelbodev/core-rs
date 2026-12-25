@@ -4,6 +4,8 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
+
 ## [3.0.0-alpha.6] - 2026-12-25
 
 Kelbo 3 gets a folder and an extension catalog of its own, separate from Kelbo 2's.

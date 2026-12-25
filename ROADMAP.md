@@ -15,7 +15,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 
 - [x] **M1b.1** Frontend embedded in the executable (`rust-embed`), catalogs and languages read from it
 - [x] **M1b.2** Own window (`wry`/`tao`, feature `window`, default on): `--headless`, fallback without a display, window on an already running Kelbo, external links in the system browser, downloads in Downloads, stop signal closes the window
-- [ ] **M1b.3** Window size and position remembered (closing the window stops Kelbo, no tray icon: decided for 3.0)
+- [x] **M1b.3** Window size and position remembered: `~/.kelbo3/window-state` (position, size, maximized), written when the window closes and read when it opens; a position no longer on a connected screen is left to the system (closing the window stops Kelbo, no tray icon: decided for 3.0)
 
 ## M2 — Configuration, projects, vault, layout
 
@@ -31,7 +31,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 - [x] **M3.2** `node-host` (see [docs/NODE-HOST.md](docs/NODE-HOST.md)): embedded in the executable, loading, `ctx` over JSON-RPC on a local TCP connection with the synchronous calls of Kelbo 2 kept synchronous (`Atomics.wait`), the extensions' config sections validated by their own rules, reverse proxy of `/api/ext/*` with streams
 - [x] **M3.3** Config sections, services, providers, `running()`, `shutdown()`, project traits (`projectTraits`, `detectTrait`) and project links of JavaScript extensions; enable, disable and reload without restarting Kelbo (`/api/core/extensions-admin/<code>/enabled`, `/reload`). The MCP tools are listed and called with the MCP server (M4)
 - [x] **M3.4** Host restarted after a crash (with a growing wait, routes answering `502` meanwhile); extensions reloaded, enabled and disabled without restarting Kelbo (M3.3)
-- [ ] **M3.5** The whole Kelbo 2 suite and the kelbo-extensions suite pass against the Rust core. Status: Kelbo 2's suite, extensions included, 232 of 235: two tests of updating Kelbo itself (Kelbo 2 updates its git checkout, Kelbo 3 its release: tested in `tests/kelbo2/kelbo3.test.js`) and the bridge command (`kelbo mcp` on purpose, also the last check of `home.test.js`). The kelbo-extensions suite passes (193; 13 skipped need Docker or downloads). `tests/events.test.js` sometimes misses NPM's second `npm:processes` against Kelbo 2 too
+- [x] **M3.5** The whole Kelbo 2 suite passes against the Rust core, and the suite of Kelbo 3's installable extensions does too. Kelbo 2's suite, extensions included, runs in CI (`scripts/kelbo2-tests.sh`): what Kelbo 3 does differently on purpose is skipped there with the reason (`tests/kelbo2/preload.js`: updating Kelbo itself, Kelbo 2 its git checkout and Kelbo 3 its release; the bridge command, `kelbo mcp`; the official catalog, Kelbo 3's own since 3.0.0-alpha.6) and tested in `tests/kelbo2/kelbo3.test.js`. The installable extensions are tested in `installable/` of extensions-rs against a core built from that checkout (316 tests, 8 skipped need Docker or downloads); kelbo-extensions is Kelbo 2's and is tested against Kelbo 2. `tests/events.test.js` sometimes misses NPM's second `npm:processes` against Kelbo 2 too
 
 ## M4 — MCP, extensions admin, updates
 
@@ -42,7 +42,7 @@ Status legend: `[ ]` to do · `[~]` in progress · `[x]` done
 ## M5 — Release 3.0.0
 
 - [x] **M5.1** Executables for Linux, macOS, Windows in the release, install scripts updated: `.github/workflows/release.yml` (four targets: Linux x86_64 and aarch64, macOS on Apple Silicon, Windows x86_64; built-in extensions bundled, `SHA256SUMS`, notes from `CHANGELOG.md`), `install.sh` (POSIX `sh`) and `install.ps1`. First published with `v3.0.0-alpha.1` (installed on macOS with `install.sh`); the build for Intel Macs was dropped afterwards
-- [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started). Done: [docs/MIGRATION.md](docs/MIGRATION.md), `CHANGELOG.md`, README status; Kelbo 2's `config.json` copied at the first start (it lives in Kelbo 2's folder, Kelbo 3's in `~/.kelbo`). Open: closed when 3.0.0 is released
+- [ ] **M5.2** README, CHANGELOG, migration notes (none needed for data: what changes is how Kelbo is installed and started). Done: [docs/MIGRATION.md](docs/MIGRATION.md), `CHANGELOG.md`, README status; Kelbo 2's folder `~/.kelbo` copied to `~/.kelbo3` at the first start, without the installed extensions, and Kelbo 2's `~/kelbo/config.json` when there is none (3.0.0-alpha.6). Open: closed when 3.0.0 is released
 - [x] **M5.3** Built-in extensions moved to [extensions-rs](https://github.com/kelbodev/extensions-rs): the nine of Kelbo 2.59.0 as they are, with their tests running against Kelbo 3 (`testkit.js`) and in CI against the latest release; the release workflow bundles the commit in `EXTENSIONS_SOURCE` instead of Kelbo 2's `extensions/`
 - [x] **M5.4** Linux without WebKitGTK: the window is the separate executable `kelbo-window`, so `kelbo` starts as the server where WebKitGTK is missing (WSL without WSLg, servers, CI); `kelbo open` opens only the window on a Kelbo already running (Windows on Kelbo in WSL); WSL in [docs/MIGRATION.md](docs/MIGRATION.md)
 

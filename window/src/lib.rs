@@ -3,10 +3,10 @@
 //! servita su `http://127.0.0.1:<porta>/`: link esterni e download vanno al sistema.
 
 use std::path::{Path, PathBuf};
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
-use tao::window::{Icon, WindowBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
 use wry::{NewWindowResponse, WebViewBuilder};
 
 /// C'è uno schermo su cui aprire la finestra? (su Linux e BSD serve X11 o Wayland)
@@ -31,32 +31,167 @@ pub fn local_url(url: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost") && port.parse::<u16>().is_ok_and(|p| p > 0)
 }
 
-/// Apre la finestra su `url` e non torna: alla chiusura chiama `on_close` ed esce.
-pub fn run(url: &str, on_close: impl FnOnce() + 'static) {
+/// Posizione e dimensione della finestra (in pixel dello schermo), e se era ingrandita: salvate in
+/// un file alla chiusura, rimesse all'apertura dopo
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Geometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Geometry {
+    /// Il file è testo, una chiave per riga (`x=10`); un file rotto o di valori assurdi non vale
+    pub fn parse(text: &str) -> Option<Geometry> {
+        let mut g = Geometry {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            maximized: false,
+        };
+        let (mut x, mut y, mut w, mut h) = (false, false, false, false);
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let v = v.trim();
+            match k.trim() {
+                "x" => (g.x, x) = (v.parse().ok()?, true),
+                "y" => (g.y, y) = (v.parse().ok()?, true),
+                "width" => (g.width, w) = (v.parse().ok()?, true),
+                "height" => (g.height, h) = (v.parse().ok()?, true),
+                "maximized" => g.maximized = v == "true",
+                _ => {}
+            }
+        }
+        let sane = |n: u32| (200..=20_000).contains(&n);
+        (x && y
+            && w
+            && h
+            && sane(g.width)
+            && sane(g.height)
+            && g.x.abs() < 100_000
+            && g.y.abs() < 100_000)
+            .then_some(g)
+    }
+
+    pub fn format(&self) -> String {
+        format!(
+            "x={}\ny={}\nwidth={}\nheight={}\nmaximized={}\n",
+            self.x, self.y, self.width, self.height, self.maximized
+        )
+    }
+
+    /// L'angolo in alto a sinistra (con un margine per la barra del titolo) è su uno degli schermi
+    /// collegati, dati come (x, y, larghezza, altezza)? Se no (uno schermo staccato) la posizione
+    /// non si rimette e il sistema sceglie
+    pub fn visible_on(&self, monitors: &[(i32, i32, u32, u32)]) -> bool {
+        let (px, py) = (self.x.saturating_add(40), self.y.saturating_add(20));
+        monitors.iter().any(|&(mx, my, mw, mh)| {
+            px >= mx
+                && py >= my
+                && (px as i64) < mx as i64 + mw as i64
+                && (py as i64) < my as i64 + mh as i64
+        })
+    }
+}
+
+fn load(state: Option<&Path>) -> Option<Geometry> {
+    Geometry::parse(&std::fs::read_to_string(state?).ok()?)
+}
+
+// Scrittura su un file temporaneo e rinomina: mai un file a metà
+fn save(state: Option<&Path>, g: &Geometry) {
+    let Some(path) = state else { return };
+    let tmp = path.with_extension("tmp");
+    let r = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::write(&tmp, g.format()))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&tmp);
+        eprintln!(
+            "kelbo: posizione della finestra non salvata ({}): {e}",
+            path.display()
+        );
+    }
+}
+
+// La geometria di adesso; da ingrandita si tiene quella di prima (per quando torna normale)
+fn current(window: &Window, normal: Option<Geometry>) -> Option<Geometry> {
+    let maximized = window.is_maximized();
+    if maximized {
+        return normal.map(|g| Geometry {
+            maximized: true,
+            ..g
+        });
+    }
+    let pos = window.outer_position().ok()?;
+    let size = window.inner_size();
+    Some(Geometry {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+        maximized: false,
+    })
+}
+
+/// Apre la finestra su `url` e non torna: alla chiusura chiama `on_close` ed esce. `state`: il
+/// file in cui la finestra ricorda posizione e dimensione (nessuno: sempre quelle di base).
+pub fn run(url: &str, state: Option<PathBuf>, on_close: impl FnOnce() + 'static) {
     let event_loop = EventLoop::new();
-    open(event_loop, url, on_close);
+    open(event_loop, url, state, on_close);
 }
 
 /// Come `run`, ma la finestra si chiude anche alla fine dello stdin (il processo `kelbo` che
 /// l'ha avviata è uscito): per `kelbo-window`
-pub fn run_until_stdin_closes(url: &str) {
+pub fn run_until_stdin_closes(url: &str, state: Option<PathBuf>) {
     let event_loop = EventLoopBuilder::<()>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     std::thread::spawn(move || {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
         let _ = proxy.send_event(());
     });
-    open(event_loop, url, || {});
+    open(event_loop, url, state, || {});
 }
 
-fn open(event_loop: EventLoop<()>, url: &str, on_close: impl FnOnce() + 'static) {
-    let window = WindowBuilder::new()
+fn open(
+    event_loop: EventLoop<()>,
+    url: &str,
+    state: Option<PathBuf>,
+    on_close: impl FnOnce() + 'static,
+) {
+    let saved = load(state.as_deref());
+    let monitors: Vec<(i32, i32, u32, u32)> = event_loop
+        .available_monitors()
+        .map(|m| {
+            let (p, s) = (m.position(), m.size());
+            (p.x, p.y, s.width, s.height)
+        })
+        .collect();
+    let mut builder = WindowBuilder::new()
         .with_title("Kelbo")
         .with_inner_size(LogicalSize::new(1400.0, 900.0))
         .with_min_inner_size(LogicalSize::new(640.0, 400.0))
-        .with_window_icon(icon())
-        .build(&event_loop)
-        .expect("finestra");
+        .with_window_icon(icon());
+    if let Some(g) = saved {
+        builder = builder
+            .with_inner_size(PhysicalSize::new(g.width, g.height))
+            .with_maximized(g.maximized);
+        if g.visible_on(&monitors) {
+            builder = builder.with_position(PhysicalPosition::new(g.x, g.y));
+        }
+    }
+    let window = builder.build(&event_loop).expect("finestra");
+    // l'ultima geometria non ingrandita (quella da salvare insieme a "ingrandita")
+    let mut normal = saved
+        .filter(|g| g.maximized)
+        .or_else(|| current(&window, None));
 
     let origin = url.trim_end_matches('/').to_string();
     let own = move |u: &str| {
@@ -119,16 +254,32 @@ fn open(event_loop: EventLoop<()>, url: &str, on_close: impl FnOnce() + 'static)
         let _keep = &webview;
         match event {
             Event::WindowEvent {
+                event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
+                ..
+            } => {
+                if !window.is_maximized() {
+                    normal = current(&window, None).or(normal);
+                }
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                if let Some(g) = current(&window, normal) {
+                    save(state.as_deref(), &g);
+                }
                 if let Some(f) = on_close.take() {
                     f();
                 }
                 *flow = ControlFlow::Exit;
             }
             // kelbo è uscito: la finestra non ha più niente da mostrare
-            Event::UserEvent(()) => *flow = ControlFlow::Exit,
+            Event::UserEvent(()) => {
+                if let Some(g) = current(&window, normal) {
+                    save(state.as_deref(), &g);
+                }
+                *flow = ControlFlow::Exit
+            }
             _ => {}
         }
     });
@@ -242,6 +393,38 @@ mod tests {
             dir.path().join("a (2).json")
         );
         assert_eq!(free_path(dir.path(), "b"), dir.path().join("b"));
+    }
+
+    #[test]
+    fn geometria_salvata() {
+        let g = Geometry {
+            x: -1200,
+            y: 30,
+            width: 1280,
+            height: 800,
+            maximized: true,
+        };
+        assert_eq!(Geometry::parse(&g.format()), Some(g));
+        // file rotti o assurdi: niente
+        for t in [
+            "",
+            "x=1\ny=2\nwidth=800",
+            "x=a\ny=2\nwidth=800\nheight=600",
+            "x=1\ny=2\nwidth=10\nheight=600",
+        ] {
+            assert_eq!(Geometry::parse(t), None, "{t:?}");
+        }
+        // uno schermo a sinistra del principale
+        let monitors = [(0, 0, 1920, 1080), (-1280, 0, 1280, 1024)];
+        assert!(g.visible_on(&monitors));
+        assert!(!g.visible_on(&monitors[..1]));
+        let far = Geometry { x: 5000, ..g };
+        assert!(!far.visible_on(&monitors));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sub").join("window-state");
+        save(Some(&file), &g);
+        assert_eq!(load(Some(&file)), Some(g));
+        assert_eq!(load(None), None);
     }
 
     #[test]

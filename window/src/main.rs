@@ -5,14 +5,19 @@
 //! stdin, che `kelbo` tiene aperto finché è vivo).
 
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let (Some(url), None) = (args.next(), args.next()) else {
-        eprintln!("Uso: kelbo-window <url di Kelbo> (lo avvia kelbo)");
+    // il secondo argomento: il file in cui la finestra ricorda posizione e dimensione
+    let mut args = std::env::args_os().skip(1);
+    let (Some(url), state, None) = (
+        args.next().and_then(|u| u.into_string().ok()),
+        args.next().map(std::path::PathBuf::from),
+        args.next(),
+    ) else {
+        eprintln!("Uso: kelbo-window <url di Kelbo> [file della posizione] (lo avvia kelbo)");
         std::process::exit(2);
     };
     if !kelbo_window::local_url(&url) {
         eprintln!("kelbo-window: solo http://127.0.0.1:<porta>/ o http://localhost:<porta>/");
         std::process::exit(2);
     }
-    kelbo_window::run_until_stdin_closes(&url);
+    kelbo_window::run_until_stdin_closes(&url, state);
 }

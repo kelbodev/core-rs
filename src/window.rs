@@ -17,8 +17,15 @@ pub fn available() -> bool {
 /// chiusa l'utente, `false` se la finestra non si è potuta aprire (e `on_close` non è chiamata)
 #[cfg(any(windows, target_os = "macos"))]
 pub fn run(url: &str, on_close: impl FnOnce() + 'static) -> bool {
-    kelbo_window::run(url, on_close);
+    kelbo_window::run(url, Some(state_file()), on_close);
     true
+}
+
+/// Il file in cui la finestra ricorda posizione e dimensione, nella cartella di Kelbo
+fn state_file() -> std::path::PathBuf {
+    crate::env::Settings::from_env()
+        .home_dir()
+        .join("window-state")
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -32,6 +39,7 @@ pub fn run(url: &str, on_close: impl FnOnce() + 'static) -> bool {
     // si chiude e kelbo-window chiude la finestra
     let child = Command::new(&exe)
         .arg(url)
+        .arg(state_file())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::inherit())
