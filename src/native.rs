@@ -17,6 +17,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
+/// Attesa massima di una chiamata a un provider JavaScript (una query può durare)
+const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// L'implementazione compilata per un codice, se c'è
 pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
     match code {
@@ -27,6 +30,8 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
         "npm" => Some(kelbo_ext_npm::create(ctx)),
         "git" => Some(kelbo_ext_git::create(ctx)),
         "http-client" => Some(kelbo_ext_http_client::create(ctx)),
+        "db-client" => Some(kelbo_ext_db_client::create(ctx)),
+        "db-mysql" => Some(kelbo_ext_db_mysql::create(ctx)),
         _ => None,
     }
 }
@@ -35,7 +40,15 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
 pub fn exists(code: &str) -> bool {
     matches!(
         code,
-        "env" | "tunnels" | "dashboard" | "mock-server" | "npm" | "git" | "http-client"
+        "env"
+            | "tunnels"
+            | "dashboard"
+            | "mock-server"
+            | "npm"
+            | "git"
+            | "http-client"
+            | "db-client"
+            | "db-mysql"
     )
 }
 
@@ -274,20 +287,46 @@ impl Ctx for CoreCtx {
         }
     }
 
+    // prima i provider delle estensioni in Rust (nell'ordine delle estensioni), poi quelli
+    // JavaScript di node-host; un id già visto non si ripete, come in providersOf
     fn providers(&self, capability: &str) -> Vec<Provider> {
-        let Some(h) = self.host() else { return vec![] };
+        let mut out: Vec<Provider> = native_providers(&self.app, capability)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        let Some(h) = self.host() else { return out };
         let list = h
             .call("provider.list", json!({ "capability": capability }))
             .unwrap_or(Value::Null);
-        list.as_array()
-            .into_iter()
-            .flatten()
-            .map(|p| Provider {
-                id: crate::js::string(p.get("id")),
+        for p in list.as_array().into_iter().flatten() {
+            let id = crate::js::string(p.get("id"));
+            if out.iter().any(|x| x.id == id) {
+                continue;
+            }
+            out.push(Provider {
+                id,
                 title: p["title"].clone(),
                 extension: crate::js::string(p.get("extension")),
-            })
-            .collect()
+                native: false,
+            });
+        }
+        out
+    }
+
+    fn provider_object(
+        &self,
+        capability: &str,
+        id: &str,
+    ) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        let (p, handler) = native_providers(&self.app, capability)
+            .into_iter()
+            .find(|(p, _)| p.id == id)?;
+        self.app
+            .upgrade()?
+            .extensions
+            .native(&p.extension)?
+            .ext
+            .provider_object(&handler)
     }
 
     fn provider_call(
@@ -307,6 +346,48 @@ impl Ctx for CoreCtx {
             )
             .map_err(from_rpc)?;
         Ok((out["has"] == true).then(|| out["value"].clone()))
+    }
+
+    fn provider_invoke(
+        &self,
+        capability: &str,
+        id: &str,
+        request: Value,
+    ) -> kelbo_ext::Result<Value> {
+        let h = self
+            .host()
+            .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
+        let mut params = match request {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        params.insert("capability".into(), json!(capability));
+        params.insert("id".into(), json!(id));
+        h.call_for("provider.invoke", Value::Object(params), PROVIDER_TIMEOUT)
+            .map_err(from_rpc)
+    }
+
+    fn provider_handle(
+        &self,
+        capability: &str,
+        id: &str,
+        op: &str,
+        handle: u64,
+    ) -> kelbo_ext::Result<Value> {
+        let method = match op {
+            "next" => "provider.next",
+            "drop" => "provider.drop",
+            _ => return Err(kelbo_ext::Error::internal(format!("operazione {op}"))),
+        };
+        let h = self
+            .host()
+            .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
+        h.call_for(
+            method,
+            json!({ "capability": capability, "id": id, "handle": handle }),
+            PROVIDER_TIMEOUT,
+        )
+        .map_err(from_rpc)
     }
 
     fn provider_start(
@@ -396,6 +477,34 @@ impl Ctx for CoreCtx {
         self.state()?.vault.decrypt(bx).map_err(|e| foreign(&e))
     }
 
+    fn vault_is_record(&self, v: &Value) -> bool {
+        !v.is_null() && crate::vault_crypto::valid_record(v)
+    }
+
+    fn vault_open_foreign(
+        &self,
+        record: &Value,
+        password: Option<&Value>,
+    ) -> kelbo_ext::Result<Option<u64>> {
+        let state = self.state()?;
+        let fut = state.vault.open_foreign(record.clone(), password.cloned());
+        // i gestori nativi girano fuori dal runtime (spawn_blocking, thread propri): si aspetta lì
+        let rt = state
+            .runtime
+            .get()
+            .map(|(h, _)| h.clone())
+            .ok_or_else(|| kelbo_ext::Error::internal("Kelbo non è ancora avviato"))?;
+        let out = rt.block_on(fut);
+        out.map(|h| h.map(|h| h as u64)).map_err(|e| foreign(&e))
+    }
+
+    fn vault_foreign_decrypt(&self, handle: u64, bx: &Value) -> kelbo_ext::Result<String> {
+        self.state()?
+            .vault
+            .foreign_decrypt(handle as usize, bx)
+            .map_err(|e| foreign(&e))
+    }
+
     fn service_call(&self, code: &str, name: &str, args: &[Value]) -> kelbo_ext::Result<Value> {
         let state = self
             .app
@@ -417,6 +526,35 @@ impl CoreCtx {
             .upgrade()
             .ok_or_else(|| kelbo_ext::Error::internal("Kelbo si sta chiudendo"))
     }
+}
+
+/// I provider di una capacità offerti dalle estensioni in Rust avviate: (provider, handler)
+fn native_providers(app: &Weak<AppState>, capability: &str) -> Vec<(Provider, String)> {
+    let Some(state) = app.upgrade() else {
+        return vec![];
+    };
+    let mut out: Vec<(Provider, String)> = vec![];
+    for e in state.extensions.all().iter() {
+        if !e.usable() || state.extensions.native(e.code()).is_none() {
+            continue;
+        }
+        for pr in e.manifest["provides"].as_array().into_iter().flatten() {
+            let id = crate::js::string(pr.get("id"));
+            if pr["capability"] != capability || out.iter().any(|(p, _)| p.id == id) {
+                continue;
+            }
+            out.push((
+                Provider {
+                    id,
+                    title: pr["title"].clone(),
+                    extension: e.code().to_string(),
+                    native: true,
+                },
+                crate::js::string(pr.get("handler")),
+            ));
+        }
+    }
+    out
 }
 
 /// Un errore del core (vault bloccato…) rimandato com'è dall'estensione
@@ -529,16 +667,25 @@ pub fn services(state: &AppState, code: &str) -> Value {
     let Some(r) = state.extensions.native(code) else {
         return Value::Null;
     };
-    if !state.extensions.get(code).is_some_and(|e| e.usable()) {
+    let Some(ext) = state.extensions.get(code).filter(|e| e.usable()) else {
         return Value::Null;
-    }
-    Value::Array(
-        r.ext
-            .services()
-            .iter()
-            .map(|s| json!({ "name": s.name, "async": s.is_async }))
-            .collect(),
-    )
+    };
+    let list: Vec<Value> = r
+        .ext
+        .services()
+        .iter()
+        .map(|s| json!({ "name": s.name, "async": s.is_async }))
+        .collect();
+    // `backend.jsServices`: un file della cartella dell'estensione (niente percorsi)
+    let module = ext.manifest["backend"]["jsServices"]
+        .as_str()
+        .filter(|f| {
+            !f.is_empty() && f.ends_with(".js") && !f.contains(['/', '\\']) && !f.starts_with('.')
+        })
+        .map(|f| ext.dir.join(f))
+        .filter(|p| p.is_file())
+        .map_or(Value::Null, |p| json!(p.to_string_lossy()));
+    json!({ "list": list, "module": module })
 }
 
 /// Un servizio di un'estensione nativa chiamato da un'estensione JavaScript
@@ -679,6 +826,7 @@ pub async fn dispatch(
                     crate::js::string(r.get("handler")),
                     params,
                     r["stream"] == true,
+                    r["download"] == true,
                 ));
                 break;
             }
@@ -695,7 +843,7 @@ pub async fn dispatch(
             }
         }
     }
-    let Some((handler, params, stream)) = found else {
+    let Some((handler, params, stream, download)) = found else {
         return Ok(crate::host::express_404(method.as_str(), &path));
     };
     let q = query(req.uri().query());
@@ -721,6 +869,9 @@ pub async fn dispatch(
         body,
         headers,
     };
+    if download {
+        return Ok(download_response(&state, running, handler, request).await);
+    }
     if stream {
         // `ctx.sse(res)`: lo stream si apre se il gestore torna senza errori
         let (tx, rx) = tokio::sync::mpsc::channel(4096);
@@ -732,12 +883,12 @@ pub async fn dispatch(
             running
                 .ext
                 .stream(&handler, &request, sse)
-                .map_err(|e| api_error(&running.errors, &e))
+                .map_err(|e| failure(&running.errors, &e))
         })
         .await;
         return Ok(match out {
             Ok(Ok(())) => crate::events::sse_response(rx),
-            Ok(Err(e)) => e.into_response(),
+            Ok(Err(e)) => e,
             Err(e) => state.errors.internal(&e.to_string()).into_response(),
         });
     }
@@ -745,14 +896,116 @@ pub async fn dispatch(
         running
             .ext
             .route(&handler, &request)
-            .map_err(|e| api_error(&running.errors, &e))
+            .map_err(|e| failure(&running.errors, &e))
     })
     .await;
     Ok(match out {
         Ok(Ok(v)) => axum::Json(v).into_response(),
-        Ok(Err(e)) => e.into_response(),
+        Ok(Err(e)) => e,
         Err(e) => state.errors.internal(&e.to_string()).into_response(),
     })
+}
+
+/// La risposta di un gestore che non è andato a buon fine: un errore, o una risposta con lo
+/// stato e il corpo scelti dall'estensione (`Error::reply`)
+fn failure(errors: &Errors, e: &kelbo_ext::Error) -> Response {
+    if e.raw {
+        let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let body = Value::Object(e.body.clone().unwrap_or_default());
+        return (status, axum::Json(body)).into_response();
+    }
+    api_error(errors, e).into_response()
+}
+
+/// Rotta `"download": true`: il gestore sceglie stato e intestazioni, poi scrive il corpo a
+/// pezzi; se fallisce prima delle intestazioni, la risposta è l'errore
+async fn download_response(
+    state: &AppState,
+    running: Running,
+    handler: String,
+    request: Request,
+) -> Response {
+    let (head_tx, head_rx) = tokio::sync::oneshot::channel();
+    let (tx, rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(8);
+    let body = Arc::new(CoreBody {
+        head: Mutex::new(Some(head_tx)),
+        tx: Mutex::new(Some(tx)),
+        closed: AtomicBool::new(false),
+    });
+    let task = tokio::task::spawn_blocking(move || {
+        let out = running
+            .ext
+            .download(&handler, &request, body.clone())
+            .map_err(|e| failure(&running.errors, &e));
+        // fine del corpo: il canale si chiude
+        body.tx.lock().expect("download").take();
+        body.head.lock().expect("download").take();
+        out
+    });
+    match head_rx.await {
+        Ok((status, headers)) => {
+            let stream = tokio_stream::wrappers::ReceiverStream::new(rx)
+                .map(Ok::<_, std::convert::Infallible>);
+            let mut res = Response::new(axum::body::Body::from_stream(stream));
+            *res.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+            for (k, v) in headers {
+                if let (Ok(k), Ok(v)) = (
+                    axum::http::HeaderName::from_bytes(k.as_bytes()),
+                    axum::http::HeaderValue::from_str(&v),
+                ) {
+                    res.headers_mut().insert(k, v);
+                }
+            }
+            res
+        }
+        Err(_) => match task.await {
+            Ok(Ok(())) => StatusCode::OK.into_response(),
+            Ok(Err(e)) => e,
+            Err(e) => state.errors.internal(&e.to_string()).into_response(),
+        },
+    }
+}
+
+use tokio_stream::StreamExt;
+
+/// Stato e intestazioni della risposta, mandati una volta
+type Head = (u16, Vec<(String, String)>);
+
+/// Il corpo di una rotta `"download": true`
+struct CoreBody {
+    head: Mutex<Option<tokio::sync::oneshot::Sender<Head>>>,
+    tx: Mutex<Option<tokio::sync::mpsc::Sender<axum::body::Bytes>>>,
+    closed: AtomicBool,
+}
+
+impl kelbo_ext::Body for CoreBody {
+    fn head(&self, status: u16, headers: Vec<(String, String)>) {
+        if let Some(h) = self.head.lock().expect("download").take() {
+            let _ = h.send((status, headers));
+        }
+    }
+    // dal thread del gestore: aspetta finché il client legge (backpressure)
+    fn write(&self, chunk: &[u8]) -> bool {
+        let tx = self.tx.lock().expect("download").clone();
+        let Some(tx) = tx else { return false };
+        if tx
+            .blocking_send(axum::body::Bytes::copy_from_slice(chunk))
+            .is_err()
+        {
+            self.closed.store(true, Ordering::SeqCst);
+            return false;
+        }
+        true
+    }
+    fn closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+            || self
+                .tx
+                .lock()
+                .expect("download")
+                .as_ref()
+                .is_none_or(|t| t.is_closed())
+    }
 }
 
 use axum::extract::FromRequest;

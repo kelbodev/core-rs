@@ -55,10 +55,14 @@ function providersOf(capability) {
 
 // Servizi di un'estensione in Rust (ctx.require): ogni funzione chiama il core; quelle che in
 // JavaScript restituivano una Promise restano asincrone. null se l'estensione non è attiva.
+// Il manifest può indicare anche un modulo JavaScript (backend.jsServices) con servizi fatti di
+// funzioni, che non possono passare dal core (es. sqlText di db-client per i motori JavaScript).
 function nativeServices(code) {
-  const list = rpc.callSync('service.list', { code });
+  const info = rpc.callSync('service.list', { code });
+  const list = Array.isArray(info) ? info : info?.list;
   if (!Array.isArray(list)) return null;
   const out = {};
+  if (info.module) Object.assign(out, require(info.module));
   for (const { name, async: isAsync } of list) {
     out[name] = isAsync
       ? (...args) => rpc.call('service.call', { code, name, args })
@@ -66,6 +70,95 @@ function nativeServices(code) {
   }
   return out;
 }
+
+// ---- oggetti dei provider usati da Rust (motori db-engine): pool, sessioni, generatori ----
+// restano qui con un handle ({ $handle }); i Buffer viaggiano come { $buffer: base64 }
+
+const objects = new Map(); // handle → oggetto
+let nextObject = 1;
+const keep = obj => { const h = nextObject++; objects.set(h, obj); return { $handle: h }; };
+const isPlain = v => v !== null && typeof v === 'object' && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
+function fromRust(v) {
+  if (Array.isArray(v)) return v.map(fromRust);
+  if (isPlain(v)) {
+    if (typeof v.$handle === 'number' && Object.keys(v).length === 1) return objects.get(v.$handle);
+    if (typeof v.$buffer === 'string' && Object.keys(v).length === 1) return Buffer.from(v.$buffer, 'base64');
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fromRust(x)]));
+  }
+  return v;
+}
+function toRust(v) {
+  if (Buffer.isBuffer(v)) return { $buffer: v.toString('base64') };
+  if (v instanceof Uint8Array) return { $buffer: Buffer.from(v).toString('base64') };
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  if (typeof v === 'bigint') return v.toString();
+  if (typeof v === 'function' || v === undefined) return undefined;
+  if (Array.isArray(v)) return v.map(x => { const r = toRust(x); return r === undefined ? null : r; });
+  if (v !== null && typeof v === 'object') {
+    if (typeof v.toJSON === 'function') return toRust(v.toJSON());
+    const out = {};
+    for (const [k, x] of Object.entries(v)) { const r = toRust(x); if (r !== undefined) out[k] = r; }
+    return out;
+  }
+  return v;
+}
+// Errore di un motore: del database ({ message, code } con errorInfo), del modello di schema
+// (DdlError: key e params), di Kelbo (status e corpo) o con chiave (errori del vault)
+function engineError(impl, e) {
+  if (e instanceof ApiError || (e?.status && e?.code)) return { api: errorBody(e), status: e.status };
+  if (impl?.ddl?.DdlError && e instanceof impl.ddl.DdlError) return { ddl: { key: e.key, params: e.params || {} } };
+  if (e?.key && !e?.status) return { keyed: { key: e.key, params: e.params || {} } };
+  const info = typeof impl?.errorInfo === 'function' ? impl.errorInfo(e) : { message: e?.message || String(e), ...(e?.code ? { code: e.code } : {}) };
+  return { db: { message: String(info.message), code: info.code == null ? null : String(info.code) } };
+}
+
+// { capability, id, path: 'sql.classify', args?, handle? }: con args chiama il metodo (anche
+// asincrono), senza legge la proprietà; handle: il risultato resta qui. → { ok } | { error } | { missing }
+rpc.on('provider.invoke', async ({ capability, id, path: dotted, args, handle }) => {
+  const p = providersOf(capability).find(x => x.id === id);
+  if (!p) return { missing: true };
+  let parent = null, target = p.impl;
+  for (const k of String(dotted || '').split('.').filter(Boolean)) {
+    if (target === null || target === undefined) return { missing: true };
+    parent = target; target = target[k];
+  }
+  try {
+    let value = target;
+    if (Array.isArray(args)) {
+      if (typeof target !== 'function') return { missing: true };
+      value = await target.apply(parent, fromRust(args));
+    } else if (typeof target === 'function') return { ok: { $function: true } };
+    if (handle) return { ok: value === null || value === undefined ? null : keep(value) };
+    const out = toRust(value);
+    return { ok: out === undefined ? null : out };
+  } catch (e) {
+    return { error: engineError(p.impl, e) };
+  }
+});
+// Il passo successivo di un generatore (async o no) tenuto con un handle → { done, value } | { error }
+rpc.on('provider.next', async ({ capability, id, handle }) => {
+  const it = objects.get(handle);
+  if (!it) return { done: true, value: null };
+  const p = providersOf(capability).find(x => x.id === id);
+  try {
+    const iter = it[Symbol.asyncIterator] ? it : it[Symbol.iterator] ? it[Symbol.iterator]() : it;
+    if (iter !== it) objects.set(handle, iter);
+    const r = await iter.next();
+    if (r.done) objects.delete(handle);
+    const v = toRust(r.value);
+    return { done: !!r.done, value: v === undefined ? null : v };
+  } catch (e) {
+    objects.delete(handle);
+    return { error: engineError(p?.impl, e) };
+  }
+});
+// Rust non usa più l'oggetto: un generatore si chiude (return), gli altri si dimenticano
+rpc.on('provider.drop', async ({ handle }) => {
+  const it = objects.get(handle);
+  objects.delete(handle);
+  try { if (it && typeof it.return === 'function' && (it[Symbol.asyncIterator] || it[Symbol.iterator])) await it.return(); } catch { /* già chiuso */ }
+  return true;
+});
 
 // Processi avviati dai provider per un'estensione in Rust: handle → { code, h }
 const providerHandles = new Map();
