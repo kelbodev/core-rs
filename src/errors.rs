@@ -12,8 +12,9 @@ use std::collections::HashMap;
 pub const SOURCE_LANG: &str = "it";
 
 /// Voci di un catalogo: testo o oggetto di plurali (`{ "one": …, "other": … }`).
+/// Condiviso: si clona con l'estensione avviata a ogni chiamata, senza copiare le voci.
 #[derive(Debug, Default, Clone)]
-pub struct Catalog(HashMap<String, Value>);
+pub struct Catalog(std::sync::Arc<HashMap<String, Value>>);
 
 impl Catalog {
     /// Catalogo da JSON; non valido → vuoto (i messaggi diventano il codice).
@@ -22,7 +23,7 @@ impl Catalog {
             .ok()
             .map(|m| m.into_iter().filter(|(k, _)| k != "_meta").collect())
             .unwrap_or_default();
-        Catalog(entries)
+        Catalog(std::sync::Arc::new(entries))
     }
 
     pub fn get(&self, key: &str) -> Option<&Value> {

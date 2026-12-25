@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.5] - 2026-12-25
+
+Third pre-release published after 3.0.0-alpha.2 (3.0.0-alpha.3 and 3.0.0-alpha.4 were tagged but never released, so their changes are here): the window on Linux, the built-in extensions compiled into the executable, and installed extensions written in Rust, so Node.js is needed only for the installed extensions still written in JavaScript.
+
+### Installed extensions in Rust
+
 - Installed extensions written in Rust: an extension whose manifest says `"backend": { "executable": "<name>" }` brings its own executable in `bin/` (built with `kelbo-ext-process` of extensions-rs) and Kelbo runs it as a process of its own, one per extension (`src/process.rs`): routes, errors from its catalog, streams, downloads, MCP tools, `config.json` sections, services, providers, events and vault hooks go over a JSON-RPC connection on `127.0.0.1`, with a secret per start. Stopped when the extension is disabled or Kelbo stops, restarted after a crash (its routes answer `502` meanwhile). See docs/ARCHITECTURE.md. An SSE stream of such an extension stays open after its handler returns, as `ctx.sse(res)` in Kelbo 2, until the extension ends it, the client leaves or the process exits.
 - Installing an extension written in Rust downloads its executable for this system from the release of the extension's tag (`<name>-<target>[.exe]`) and checks it against the release's `SHA256SUMS` (new install step "Executable for this system", errors `ext_binary_unavailable` and `ext_binary_failed`); a folder that already has it keeps its own.
 - `"kelbo3"` in a manifest: the range of Kelbo 3 versions an extension needs, checked instead of `kelbo` (which stays the range of the Kelbo 2 contract), so a version for Kelbo 3 only (`"kelbo": ">=3"`) is never picked by Kelbo 2.
@@ -12,10 +18,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - The executable of an installed extension gets Kelbo's process id in `KELBO_PID` (what `process.pid` is for a JavaScript extension, used by `ports` to recognise Kelbo itself).
 - An error of a provider served by an extension written in Rust keeps the message from that extension's catalog for every status from 400 to 599, as node-host does for the JavaScript ones; before, only 4xx did, so a `502` or `503` of `kubectl` (`context_unknown`, `kubectl_missing`) reached `tunnels` with a name looked up in the wrong catalog.
 - A provider's `Error` (such as a `ctx.error(...)` given back as a value, e.g. the `unavailable` reason of a language server) reaches an extension written in Rust with its message, in `$error`: the message of an `Error` is not an enumerable property, so it was lost on the way.
+- Calls to the providers and services of extensions written in Rust no longer copy the extension's error catalog each time (it is shared): a query of an installed database engine went from about 6.5 ms to 2.3 ms.
 
-## [3.0.0-alpha.4] - 2026-12-25
-
-Fourth pre-release: every built-in extension is compiled into the executable, so Node.js is needed only for installed extensions.
+### Built-in extensions compiled in (was 3.0.0-alpha.4)
 
 - Built-in extensions written in Rust are compiled into the executable (`src/native.rs`, crates from [extensions-rs](https://github.com/kelbodev/extensions-rs) at the commit in `EXTENSIONS_SOURCE`): their routes and MCP tools are answered in-process, without `node-host`. Their manifest says `"backend": { "native": true }`; only a built-in extension can use the compiled code.
 - `env` is the first: rewritten in Rust with the same API, answers and errors as before, so Node.js is no longer needed for it.
@@ -33,9 +38,7 @@ Fourth pre-release: every built-in extension is compiled into the executable, so
 - Routes with `"download": true`: an error after the headers breaks off the response (as `res.destroy()` in Express), so a truncated file is not taken for a complete one.
 - `npm` (from extensions-rs): when a script ends within 100 ms of its start, pages get a separate event for the end too (both were merged into one).
 
-## [3.0.0-alpha.3] - 2026-12-24
-
-Third pre-release: the window on Linux, `kelbo open`, and the built-in extensions from extensions-rs.
+### Window on Linux, `kelbo open`, built-in extensions from extensions-rs (was 3.0.0-alpha.3)
 
 - Linux: the window is the separate executable `kelbo-window`, next to `kelbo` in the archive. `kelbo` is no longer linked to WebKitGTK: without it (WSL without WSLg, servers) it starts as the server and says so, instead of not starting at all. Updating from 3.0.0-alpha.2 does not bring `kelbo-window` (that version's updater swaps only the files it knows): run `install.sh` again for the window.
 - `kelbo open [--port N]`: only the window, on a Kelbo already running, never a server; from Windows it opens Kelbo running inside WSL. WSL setups in [docs/MIGRATION.md](docs/MIGRATION.md).
