@@ -527,10 +527,12 @@ impl Remote {
         }
     }
 
-    /// Uno stream o un download: il processo scrive finché il gestore non ritorna; quando il
-    /// client se ne va glielo si dice
+    /// Uno stream o un download. Un download finisce quando il gestore ritorna; uno stream SSE,
+    /// come `ctx.sse(res)` di Kelbo 2, resta aperto anche dopo (il processo continua a scriverci)
+    /// finché il processo lo chiude (`sse.end`), il client se ne va (glielo si dice con
+    /// `stream.closed`) o il processo esce (lo stream si chiude)
     fn opened(
-        &self,
+        self: &Arc<Self>,
         method: &str,
         handler: &str,
         req: &Request,
@@ -538,6 +540,10 @@ impl Remote {
     ) -> kelbo_ext::Result<()> {
         let conn = self.conn().ok_or_else(unavailable)?;
         let sid = self.next_sid.fetch_add(1, Ordering::SeqCst);
+        let sse = match &open {
+            Open::Sse(s) => Some(s.clone()),
+            Open::Body(_) => None,
+        };
         let closed: Box<dyn Fn() -> bool + Send> = match &open {
             Open::Sse(s) => {
                 let s = s.clone();
@@ -549,25 +555,44 @@ impl Remote {
             }
         };
         self.open.lock().expect("open").insert(sid, open);
+        // gestore tornato e stream da chiudere (download, o errore)
         let done = Arc::new(AtomicBool::new(false));
+        // gestore tornato senza errori: lo stream SSE resta del processo
+        let kept = Arc::new(AtomicBool::new(false));
         {
-            let (done, conn) = (done.clone(), conn.clone());
+            let (done, kept, conn, me) = (done.clone(), kept.clone(), conn.clone(), self.clone());
             std::thread::spawn(move || {
-                while !done.load(Ordering::SeqCst) && !conn.is_closed() {
-                    if closed() {
-                        conn.notify("stream.closed", json!({ "sid": sid }));
+                loop {
+                    if done.load(Ordering::SeqCst) {
                         return;
                     }
-                    std::thread::sleep(Duration::from_millis(500));
+                    if conn.is_closed() {
+                        if kept.load(Ordering::SeqCst)
+                            && let Some(s) = &sse
+                        {
+                            s.end();
+                        }
+                        break;
+                    }
+                    if closed() {
+                        conn.notify("stream.closed", json!({ "sid": sid }));
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
                 }
+                me.open.lock().expect("open").remove(&sid);
             });
         }
         let out = conn.call_ext(
             method,
             json!({ "sid": sid, "handler": handler, "req": wire::request_to_json(req) }),
         );
-        done.store(true, Ordering::SeqCst);
-        self.open.lock().expect("open").remove(&sid);
+        if out.is_ok() && method == "ext.stream" {
+            kept.store(true, Ordering::SeqCst);
+        } else {
+            done.store(true, Ordering::SeqCst);
+            self.open.lock().expect("open").remove(&sid);
+        }
         out.map(|_| ())
     }
 }

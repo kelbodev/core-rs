@@ -23,16 +23,16 @@ scrypt = "0.12.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 # estensioni riscritte in Rust (kelbodev/extensions-rs, allo stesso commit di EXTENSIONS_SOURCE)
-kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-env = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-tunnels = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-dashboard = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-mock-server = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-npm = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-git = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-http-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-db-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
-kelbo-ext-db-mysql = { git = "https://github.com/kelbodev/extensions-rs", rev = "1131ef684842797bd1fd002886346b8629d93371" }
+kelbo-ext = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-env = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-tunnels = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-dashboard = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-mock-server = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-npm = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-git = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-http-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-db-client = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
+kelbo-ext-db-mysql = { git = "https://github.com/kelbodev/extensions-rs", rev = "f29c5d4ad53c86dd68d59d4f67493231f3421c8d" }
 sha2 = "0.11.3"
 tar = "0.4.47"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "sync", "time"] }
