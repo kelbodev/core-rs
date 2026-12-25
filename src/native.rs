@@ -627,9 +627,9 @@ fn served(app: &Weak<AppState>, capability: &str, id: &str) -> Option<Served> {
 }
 
 /// L'errore di un provider con il messaggio del catalogo della sua estensione, come arriva da
-/// node-host per quelli JavaScript
+/// node-host per quelli JavaScript (ogni stato fra 400 e 599, es. 502 e 503 di kubectl)
 fn provider_error(r: &Running, e: kelbo_ext::Error) -> kelbo_ext::Error {
-    if e.status >= 400 && e.status < 500 {
+    if !e.internal && (400..600).contains(&e.status) {
         foreign(&api_error(&r.errors, &e))
     } else {
         e
