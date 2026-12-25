@@ -172,10 +172,13 @@ fn launch(remote: &Arc<Remote>) -> Result<Value, String> {
         kelbo_ext::random_uuid().replace('-', "")
     );
     let port_s = port.to_string();
+    let pid_s = std::process::id().to_string();
     let env = [
         ("KELBO_EXT_RPC", port_s.as_str()),
         ("KELBO_EXT_SECRET", secret.as_str()),
         ("KELBO_EXT_CODE", remote.code.as_str()),
+        // il processo di Kelbo (`process.pid` per le estensioni JavaScript)
+        ("KELBO_PID", pid_s.as_str()),
     ];
     let tag = format!("[{}]", remote.code);
     let weak = Arc::downgrade(remote);
