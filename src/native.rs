@@ -926,7 +926,7 @@ async fn download_response(
     request: Request,
 ) -> Response {
     let (head_tx, head_rx) = tokio::sync::oneshot::channel();
-    let (tx, rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(8);
+    let (tx, rx) = tokio::sync::mpsc::channel::<Chunk>(8);
     let body = Arc::new(CoreBody {
         head: Mutex::new(Some(head_tx)),
         tx: Mutex::new(Some(tx)),
@@ -937,15 +937,18 @@ async fn download_response(
             .ext
             .download(&handler, &request, body.clone())
             .map_err(|e| failure(&running.errors, &e));
-        // fine del corpo: il canale si chiude
-        body.tx.lock().expect("download").take();
-        body.head.lock().expect("download").take();
+        let head_sent = body.head.lock().expect("download").take().is_none();
+        let tx = body.tx.lock().expect("download").take();
+        // errore dopo le intestazioni: la risposta si interrompe (come res.destroy di Express),
+        // il client non scambia un file troncato per uno completo
+        if let (Err(_), true, Some(tx)) = (&out, head_sent, tx) {
+            let _ = tx.blocking_send(Err(std::io::Error::other("download interrotto")));
+        }
         out
     });
     match head_rx.await {
         Ok((status, headers)) => {
-            let stream = tokio_stream::wrappers::ReceiverStream::new(rx)
-                .map(Ok::<_, std::convert::Infallible>);
+            let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
             let mut res = Response::new(axum::body::Body::from_stream(stream));
             *res.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
             for (k, v) in headers {
@@ -966,15 +969,16 @@ async fn download_response(
     }
 }
 
-use tokio_stream::StreamExt;
-
 /// Stato e intestazioni della risposta, mandati una volta
 type Head = (u16, Vec<(String, String)>);
+
+/// Un pezzo del corpo, o l'errore che interrompe la risposta
+type Chunk = std::result::Result<axum::body::Bytes, std::io::Error>;
 
 /// Il corpo di una rotta `"download": true`
 struct CoreBody {
     head: Mutex<Option<tokio::sync::oneshot::Sender<Head>>>,
-    tx: Mutex<Option<tokio::sync::mpsc::Sender<axum::body::Bytes>>>,
+    tx: Mutex<Option<tokio::sync::mpsc::Sender<Chunk>>>,
     closed: AtomicBool,
 }
 
@@ -989,7 +993,7 @@ impl kelbo_ext::Body for CoreBody {
         let tx = self.tx.lock().expect("download").clone();
         let Some(tx) = tx else { return false };
         if tx
-            .blocking_send(axum::body::Bytes::copy_from_slice(chunk))
+            .blocking_send(Ok(axum::body::Bytes::copy_from_slice(chunk)))
             .is_err()
         {
             self.closed.store(true, Ordering::SeqCst);

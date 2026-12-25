@@ -17,6 +17,7 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - For the extensions in Rust: request headers, SSE event ids and closing the stream, `ctx.dataDir()`, and calls to the services of another Rust extension.
 - `db-client` and `db-mysql` in Rust too: connections, queries, data, confirmations, exports, migrations and the MCP tools with the same answers as before; the MySQL engine speaks the MySQL protocol itself, so `mysql2` is no longer bundled (`GET /api/ext/db-client/info` says `"driver": "kelbo-mysql"`). The engines of installed extensions (PostgreSQL, SQL Server, SQLite, Oracle) are still JavaScript and keep working: `db-client` calls them in `node-host` (`provider.invoke`, `provider.next`, `provider.drop` in docs/NODE-HOST.md). With this, Node.js is needed only for installed extensions.
 - For the extensions in Rust: providers written in Rust (`Ctx::provider_object`, listed before the JavaScript ones), objects of JavaScript providers used from Rust, routes whose body is written in pieces (`"download": true`, with backpressure), answers chosen by the handler (`Error::reply`, e.g. a 428 with its token), and JavaScript services next to the Rust ones (`backend.jsServices`).
+- Routes with `"download": true`: an error after the headers breaks off the response (as `res.destroy()` in Express), so a truncated file is not taken for a complete one.
 - `npm` (from extensions-rs): when a script ends within 100 ms of its start, pages get a separate event for the end too (both were merged into one).
 
 ## [3.0.0-alpha.3] - 2026-12-24
