@@ -13,9 +13,8 @@ use kelbo_ext::{Ctx, Extension, Project, Provider, ProviderEvent, Request};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// Attesa massima di una chiamata a un provider JavaScript (una query può durare)
 const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -345,6 +344,13 @@ impl Ctx for CoreCtx {
         method: &str,
         args: Vec<Value>,
     ) -> kelbo_ext::Result<Option<Value>> {
+        if let Some(sv) = served(&self.app, capability, id) {
+            return sv
+                .r
+                .ext
+                .served_call(&sv.handler, method, &args)
+                .map_err(|e| provider_error(&sv.r, e));
+        }
         let h = self
             .host()
             .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
@@ -363,6 +369,13 @@ impl Ctx for CoreCtx {
         id: &str,
         request: Value,
     ) -> kelbo_ext::Result<Value> {
+        if let Some(sv) = served(&self.app, capability, id) {
+            return sv
+                .r
+                .ext
+                .served_invoke(&sv.handler, &request)
+                .map_err(|e| provider_error(&sv.r, e));
+        }
         let h = self
             .host()
             .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
@@ -383,6 +396,13 @@ impl Ctx for CoreCtx {
         op: &str,
         handle: u64,
     ) -> kelbo_ext::Result<Value> {
+        if let Some(sv) = served(&self.app, capability, id) {
+            return sv
+                .r
+                .ext
+                .served_handle(&sv.handler, op, handle)
+                .map_err(|e| provider_error(&sv.r, e));
+        }
         let method = match op {
             "next" => "provider.next",
             "drop" => "provider.drop",
@@ -406,6 +426,9 @@ impl Ctx for CoreCtx {
         handle: u64,
         args: Vec<Value>,
     ) -> kelbo_ext::Result<Value> {
+        if let Some(sv) = served(&self.app, capability, id) {
+            return start_served(&self.app, &self.code, handle, sv, &args);
+        }
         let h = self
             .host()
             .ok_or_else(|| kelbo_ext::Error::internal("node-host non è attivo"))?;
@@ -418,6 +441,17 @@ impl Ctx for CoreCtx {
     }
 
     fn provider_stop(&self, handle: u64, force: bool) {
+        let served = started()
+            .lock()
+            .expect("started")
+            .get(&(self.code.clone(), handle))
+            .cloned();
+        if let Some((code, global)) = served {
+            if let Some(r) = self.app.upgrade().and_then(|s| s.extensions.native(&code)) {
+                r.ext.served_stop(global, force);
+            }
+            return;
+        }
         if let Some(h) = self.host() {
             let _ = h.call(
                 "provider.stop",
@@ -552,15 +586,102 @@ fn native_providers(app: &Weak<AppState>, capability: &str) -> Vec<(Provider, St
             if pr["capability"] != capability || out.iter().any(|(p, _)| p.id == id) {
                 continue;
             }
+            // un'estensione che serve i provider come quelli JavaScript (in un processo a parte)
+            // non ha l'oggetto: chi li usa li chiama con provider_call/invoke/start
+            let native = !state
+                .extensions
+                .native(e.code())
+                .is_some_and(|r| r.ext.serves_providers());
             out.push((
                 Provider {
                     id,
                     title: pr["title"].clone(),
                     extension: e.code().to_string(),
-                    native: true,
+                    native,
                 },
                 crate::js::string(pr.get("handler")),
             ));
+        }
+    }
+    out
+}
+
+/// Un provider servito da un'estensione in Rust con `served_*` (in un processo a parte): la sua
+/// estensione (codice e istanza) e il gestore
+struct Served {
+    code: String,
+    r: Running,
+    handler: String,
+}
+
+fn served(app: &Weak<AppState>, capability: &str, id: &str) -> Option<Served> {
+    let (p, handler) = native_providers(app, capability)
+        .into_iter()
+        .find(|(p, _)| p.id == id && !p.native)?;
+    let r = app.upgrade()?.extensions.native(&p.extension)?;
+    Some(Served {
+        code: p.extension,
+        r,
+        handler,
+    })
+}
+
+/// L'errore di un provider con il messaggio del catalogo della sua estensione, come arriva da
+/// node-host per quelli JavaScript
+fn provider_error(r: &Running, e: kelbo_ext::Error) -> kelbo_ext::Error {
+    if e.status >= 400 && e.status < 500 {
+        foreign(&api_error(&r.errors, &e))
+    } else {
+        e
+    }
+}
+
+/// Processi avviati da provider serviti: (estensione che li usa, il suo handle) → (estensione
+/// del provider, handle globale scelto dal core). Due estensioni possono scegliere lo stesso
+/// handle, quello del provider no.
+type StartedMap = Mutex<HashMap<(String, u64), (String, u64)>>;
+
+fn started() -> &'static StartedMap {
+    static STARTED: OnceLock<StartedMap> = OnceLock::new();
+    STARTED.get_or_init(Default::default)
+}
+
+/// `start` di un provider servito per l'estensione `user`, che ha scelto `handle`
+fn start_served(
+    app: &Weak<AppState>,
+    user: &str,
+    handle: u64,
+    sv: Served,
+    args: &[Value],
+) -> kelbo_ext::Result<Value> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let global = NEXT.fetch_add(1, Ordering::SeqCst);
+    let key = (user.to_string(), handle);
+    started()
+        .lock()
+        .expect("started")
+        .insert(key.clone(), (sv.code.clone(), global));
+    let (app2, user2) = (app.clone(), user.to_string());
+    let events: kelbo_ext::ProviderEvents = Arc::new(move |ev: ProviderEvent| {
+        if matches!(ev, ProviderEvent::Exit(_)) {
+            let mut m = started().lock().expect("started");
+            if m.get(&key).is_some_and(|(_, g)| *g == global) {
+                m.remove(&key);
+            }
+        }
+        if let Some(r) = app2.upgrade().and_then(|s| s.extensions.native(&user2)) {
+            r.ext.provider_event(handle, ev);
+        }
+    });
+    let out =
+        sv.r.ext
+            .served_start(&sv.handler, global, args, events)
+            .map_err(|e| provider_error(&sv.r, e));
+    if out.is_err() {
+        let key = (user.to_string(), handle);
+        let mut m = started().lock().expect("started");
+        if m.get(&key).is_some_and(|(_, g)| *g == global) {
+            m.remove(&key);
         }
     }
     out

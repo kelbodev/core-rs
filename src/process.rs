@@ -73,6 +73,8 @@ struct Remote {
     started_at: Mutex<Instant>,
     open: Mutex<HashMap<u64, Open>>,
     next_sid: AtomicU64,
+    /// processi avviati dai provider dell'estensione (`served_start`): handle → dove vanno gli eventi
+    started: Mutex<HashMap<u64, kelbo_ext::ProviderEvents>>,
 }
 
 /// L'estensione vista dal core
@@ -84,6 +86,7 @@ pub struct RemoteExt {
     sections: Vec<Value>,
     running: bool,
     project_links: bool,
+    serves_providers: bool,
 }
 
 fn leak_list(v: &Value) -> &'static [&'static str] {
@@ -126,6 +129,7 @@ pub fn start(
         started_at: Mutex::new(Instant::now()),
         open: Mutex::new(HashMap::new()),
         next_sid: AtomicU64::new(1),
+        started: Mutex::new(HashMap::new()),
     });
     let desc = match launch(&remote) {
         Ok(d) => d,
@@ -152,6 +156,7 @@ pub fn start(
         sections: desc["sections"].as_array().cloned().unwrap_or_default(),
         running: desc["running"] == true,
         project_links: desc["projectLinks"] == true,
+        serves_providers: desc["servesProviders"] == true,
         remote,
     }))
 }
@@ -344,6 +349,7 @@ impl Remote {
         if let Some(c) = self.conn.write().expect("conn").take() {
             c.close();
         }
+        self.lost_started();
         self.restart_later(gen_);
     }
 
@@ -392,6 +398,7 @@ impl Remote {
             let _ = c.call_timeout("ext.shutdown", json!({}), Some(SHUTDOWN_TIMEOUT));
             c.close();
         }
+        self.lost_started();
         if let Some(p) = self.proc.lock().expect("proc").take() {
             p.kill_group(false);
             std::thread::spawn(move || {
@@ -402,9 +409,37 @@ impl Remote {
     }
 
     fn notified(&self, method: &str, p: &Value) {
-        if method == "events.emit" {
-            self.ctx
-                .emit(p["type"].as_str().unwrap_or(""), p["data"].clone());
+        match method {
+            "events.emit" => self
+                .ctx
+                .emit(p["type"].as_str().unwrap_or(""), p["data"].clone()),
+            // un evento di un processo avviato da un provider dell'estensione
+            "provided.event" => {
+                let handle = p["handle"].as_u64().unwrap_or(0);
+                let Some(ev) = wire::provider_event_from_json(&p["event"]) else {
+                    return;
+                };
+                let events = {
+                    let mut started = self.started.lock().expect("started");
+                    if matches!(ev, ProviderEvent::Exit(_)) {
+                        started.remove(&handle)
+                    } else {
+                        started.get(&handle).cloned()
+                    }
+                };
+                if let Some(events) = events {
+                    events(ev);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Il processo non c'è più: i processi avviati dai suoi provider risultano usciti
+    fn lost_started(&self) {
+        let all: Vec<_> = self.started.lock().expect("started").drain().collect();
+        for (_, events) in all {
+            events(ProviderEvent::Exit(None));
         }
     }
 
@@ -714,6 +749,61 @@ impl Extension for RemoteExt {
             .ok()
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
+    }
+    fn serves_providers(&self) -> bool {
+        self.serves_providers
+    }
+    fn served_call(
+        &self,
+        handler: &str,
+        method: &str,
+        args: &[Value],
+    ) -> kelbo_ext::Result<Option<Value>> {
+        let v = self.remote.call(
+            "ext.providerCall",
+            json!({ "handler": handler, "method": method, "args": args }),
+        )?;
+        Ok((v["has"] == true).then(|| v["value"].clone()))
+    }
+    fn served_invoke(&self, handler: &str, request: &Value) -> kelbo_ext::Result<Value> {
+        self.remote.call(
+            "ext.providerInvoke",
+            json!({ "handler": handler, "request": request }),
+        )
+    }
+    fn served_handle(&self, handler: &str, op: &str, handle: u64) -> kelbo_ext::Result<Value> {
+        self.remote.call(
+            "ext.providerHandle",
+            json!({ "handler": handler, "op": op, "handle": handle }),
+        )
+    }
+    fn served_start(
+        &self,
+        handler: &str,
+        handle: u64,
+        args: &[Value],
+        events: kelbo_ext::ProviderEvents,
+    ) -> kelbo_ext::Result<Value> {
+        // registrato prima: gli eventi possono arrivare prima della risposta
+        self.remote
+            .started
+            .lock()
+            .expect("started")
+            .insert(handle, events);
+        let out = self.remote.call(
+            "ext.providerStart",
+            json!({ "handler": handler, "handle": handle, "args": args }),
+        );
+        if out.is_err() {
+            self.remote.started.lock().expect("started").remove(&handle);
+        }
+        out
+    }
+    fn served_stop(&self, handle: u64, force: bool) {
+        let _ = self.remote.call(
+            "ext.providerStop",
+            json!({ "handle": handle, "force": force }),
+        );
     }
     fn provider_event(&self, handle: u64, event: ProviderEvent) {
         if let Some(c) = self.remote.conn() {
