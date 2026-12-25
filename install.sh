@@ -2,14 +2,15 @@
 # Installa (o aggiorna) Kelbo 3 dalle release di GitHub, per Linux e macOS:
 #   curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | sh
 #   curl -fsSL …/install.sh | sh -s -- --service
-# Scarica l'archivio per questo sistema, lo verifica con SHA256SUMS, lo estrae in ~/.kelbo/app
-# (config.json e il resto di ~/.kelbo non si toccano) e mette il comando kelbo in ~/.local/bin.
+# Scarica l'archivio per questo sistema, lo verifica con SHA256SUMS, lo estrae in ~/.kelbo3/app
+# (config.json e il resto di ~/.kelbo3 non si toccano, ~/.kelbo di Kelbo 2 nemmeno) e mette il
+# comando kelbo in ~/.local/bin.
 # Opzioni: --dir <cartella>, --version vX.Y.Z, --service (avvio all'accesso), --help
 # (anche come variabili KELBO_DIR, KELBO_VERSION, KELBO_SERVICE=1).
 set -eu
 
 REPO="kelbodev/core-rs"
-dir="${KELBO_DIR:-$HOME/.kelbo/app}"
+dir="${KELBO_DIR:-$HOME/.kelbo3/app}"
 version="${KELBO_VERSION:-}"
 service="${KELBO_SERVICE:-}"
 bin="$HOME/.local/bin"

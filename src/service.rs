@@ -398,7 +398,7 @@ mod tests {
         let p = launchd_plist(
             Path::new("/Users/x/<k>/kelbo"),
             &[("KELBO_CONFIG".into(), "/a&b.json".into())],
-            Path::new("/Users/x/.kelbo/logs/service.log"),
+            Path::new("/Users/x/.kelbo3/logs/service.log"),
         );
         assert!(p.contains("<string>/Users/x/&lt;k&gt;/kelbo</string><string>--service</string>"));
         assert!(p.contains("<key>KELBO_CONFIG</key><string>/a&amp;b.json</string>"));

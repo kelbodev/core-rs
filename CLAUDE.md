@@ -9,7 +9,7 @@ The core of Kelbo rewritten in Rust. Read before changing code:
 ## Working rules
 
 - Same rules as Kelbo 2: commit messages in Italian; ROADMAP, README, CHANGELOG and docs in English; UI text only in the catalogs (`public/core/i18n/<lang>.json`, Italian is the source); API errors `{ error, code, params }` with the message in `errors.<name>` of the catalogs.
-- Compatibility first: the HTTP API, `config.json`, the vault and `~/.kelbo` stay readable and writable by Kelbo 2. A change that breaks that is a decision, not a side effect.
+- Compatibility first: the HTTP API, `config.json` and the vault stay readable and writable by Kelbo 2. A change that breaks that is a decision, not a side effect. Kelbo 3 has its own folder (`~/.kelbo3`, same formats as Kelbo 2's `~/.kelbo`, which it copies at the first start and never changes) and its own extension catalog (`installable/` of extensions-rs; kelbo-extensions is Kelbo 2's).
 - At the end of every roadmap task: mark it `[x]` in ROADMAP.md, commit, push.
 - `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` before every commit.
 - Validate every value that reaches a command or a path; never modify the user's `config.json` in tests (temporary config with `KELBO_CONFIG`).

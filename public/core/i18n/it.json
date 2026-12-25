@@ -296,7 +296,7 @@
   "core.ext.preview": "Anteprima",
   "core.ext.repoRequired": "Scrivi l'URL del repository",
   "core.ext.catalogs": "Cataloghi",
-  "core.ext.catalogsHint": "Un URL per riga di un file JSON con l'elenco delle estensioni (codice, nome, descrizione, repository e cartella). Di base c'è il catalogo ufficiale di kelbo-extensions; una lista vuota non usa nessun catalogo.",
+  "core.ext.catalogsHint": "Un URL per riga di un file JSON con l'elenco delle estensioni (codice, nome, descrizione, repository e cartella). Di base c'è il catalogo ufficiale di Kelbo 3 (extensions-rs); una lista vuota non usa nessun catalogo.",
   "core.ext.catalogsSaved": "Cataloghi salvati",
   "core.ext.previewing": "Lettura del repository…",
   "core.ext.optional": "facoltativa",

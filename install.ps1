@@ -1,11 +1,11 @@
 # Installa (o aggiorna) Kelbo 3 dalle release di GitHub, per Windows:
 #   irm https://raw.githubusercontent.com/kelbodev/core-rs/main/install.ps1 | iex
-# Scarica l'archivio, lo verifica con SHA256SUMS, lo estrae in ~\.kelbo\app (config.json e il resto
-# di ~\.kelbo non si toccano) e aggiunge la cartella al PATH dell'utente.
+# Scarica l'archivio, lo verifica con SHA256SUMS, lo estrae in ~\.kelbo3\app (config.json e il resto
+# di ~\.kelbo3 non si toccano, ~\.kelbo di Kelbo 2 nemmeno) e aggiunge la cartella al PATH dell'utente.
 # Parametri: -Dir <cartella>, -Version vX.Y.Z, -Service (avvio all'accesso); con irm | iex anche
 # come variabili KELBO_DIR, KELBO_VERSION, KELBO_SERVICE=1.
 param(
-  [string]$Dir = $(if ($env:KELBO_DIR) { $env:KELBO_DIR } else { Join-Path $HOME '.kelbo\app' }),
+  [string]$Dir = $(if ($env:KELBO_DIR) { $env:KELBO_DIR } else { Join-Path $HOME '.kelbo3\app' }),
   [string]$Version = $env:KELBO_VERSION,
   [switch]$Service = ($env:KELBO_SERVICE -eq '1')
 )

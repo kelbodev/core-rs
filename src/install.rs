@@ -1,8 +1,9 @@
 //! Installazione delle estensioni da repository git, come `lib/ext-install.js` di Kelbo 2:
 //! versioni dai tag semver, anteprima da un clone superficiale e parziale in una cartella di
 //! staging, installazione atomica, lock file, versione precedente conservata, controllo degli
-//! aggiornamenti, cataloghi. Stessi file di Kelbo 2 (`~/.kelbo/extensions.lock.json`,
-//! `~/.kelbo/extensions`, `~/.kelbo/backups`): i due si leggono a vicenda.
+//! aggiornamenti, cataloghi. Stessi formati di Kelbo 2, ma file suoi nella cartella di Kelbo 3
+//! (`~/.kelbo3/extensions.lock.json`, `~/.kelbo3/extensions`, `~/.kelbo3/backups`) e il catalogo
+//! ufficiale di Kelbo 3 (extensions-rs), separato da quello di Kelbo 2 (kelbo-extensions).
 
 use crate::errors::{ApiError, Errors};
 use axum::http::StatusCode;
@@ -15,10 +16,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub const OFFICIAL_CATALOG: &str =
-    "https://raw.githubusercontent.com/kelbodev/kelbo-extensions/main/index.json";
-// Catalogo ufficiale prima del passaggio a Kelbo: nelle liste salvate diventa quello nuovo
-const LEGACY_OFFICIAL_CATALOG: &str =
-    "https://raw.githubusercontent.com/codo82/devdock-extensions/main/index.json";
+    "https://raw.githubusercontent.com/kelbodev/extensions-rs/main/index.json";
+// Cataloghi ufficiali di Kelbo 2 (di adesso e di prima del passaggio a Kelbo): in una lista salvata
+// (config.json copiato da Kelbo 2) diventano quello di Kelbo 3, che ha tutte le sue estensioni
+const KELBO2_OFFICIAL_CATALOGS: [&str; 2] = [
+    "https://raw.githubusercontent.com/kelbodev/kelbo-extensions/main/index.json",
+    "https://raw.githubusercontent.com/codo82/devdock-extensions/main/index.json",
+];
 const KINDS: [&str; 4] = ["component", "provider", "theme", "addon"];
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const LS_REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -90,20 +94,23 @@ pub fn renamed_repo(url: &str) -> String {
     url.to_string()
 }
 
-/// Cataloghi da usare: quelli salvati in config.json (extensions.catalogs) o quello ufficiale
+/// Cataloghi da usare: quelli salvati in config.json (extensions.catalogs) o quello ufficiale; i
+/// cataloghi ufficiali di Kelbo 2 diventano quello di Kelbo 3 (una volta sola)
 pub fn catalog_urls(saved: Option<&Value>) -> Vec<String> {
     match saved {
-        Some(Value::Array(list)) => list
-            .iter()
-            .map(|u| {
-                let u = crate::js::string_of(u);
-                if u == LEGACY_OFFICIAL_CATALOG {
-                    OFFICIAL_CATALOG.to_string()
-                } else {
-                    u
+        Some(Value::Array(list)) => {
+            let mut out: Vec<String> = Vec::new();
+            for u in list {
+                let mut u = crate::js::string_of(u);
+                if KELBO2_OFFICIAL_CATALOGS.contains(&u.as_str()) {
+                    u = OFFICIAL_CATALOG.to_string();
                 }
-            })
-            .collect(),
+                if !out.contains(&u) {
+                    out.push(u);
+                }
+            }
+            out
+        }
         _ => vec![OFFICIAL_CATALOG.to_string()],
     }
 }
@@ -1362,9 +1369,19 @@ mod tests {
             "https://github.com/other/x"
         );
         assert_eq!(
-            catalog_urls(Some(&json!([LEGACY_OFFICIAL_CATALOG, "http://x"]))),
+            catalog_urls(Some(&json!([KELBO2_OFFICIAL_CATALOGS[1], "http://x"]))),
             vec![OFFICIAL_CATALOG, "http://x"]
         );
+        // Kelbo 2 (config.json copiato): il suo catalogo diventa quello di Kelbo 3, una volta sola
+        assert_eq!(
+            catalog_urls(Some(&json!([
+                KELBO2_OFFICIAL_CATALOGS[0],
+                "http://x",
+                OFFICIAL_CATALOG
+            ]))),
+            vec![OFFICIAL_CATALOG, "http://x"]
+        );
+        assert_eq!(catalog_urls(None), vec![OFFICIAL_CATALOG]);
     }
 
     #[test]

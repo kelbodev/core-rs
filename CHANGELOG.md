@@ -4,6 +4,15 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.6] - 2026-12-25
+
+Kelbo 3 gets a folder and an extension catalog of its own, separate from Kelbo 2's.
+
+- Kelbo 3's folder is `~/.kelbo3` (`KELBO_HOME` for another), no longer Kelbo 2's `~/.kelbo`: `config.json`, the installed extensions with their lock file and backups, the extensions' data, the MCP token, `node-host`, logs. At the first start, when `~/.kelbo3` has no `config.json` yet, Kelbo 3 copies `~/.kelbo` (or `~/.devdock`) there without the installed extensions, their lock file, backups, `app`, `logs` and `node-host` (the copy goes through a temporary folder and is checked; `~/.kelbo3/.from-kelbo2` records where it came from), then Kelbo 2's `~/kelbo/config.json` as before if there is still no `config.json`. `~/.kelbo` is never changed, and Kelbo 3 no longer moves `~/.devdock` to `~/.kelbo` (that is Kelbo 2's own migration). Kelbo 2 and Kelbo 3 no longer share installed extensions: an extension for Kelbo 3 only no longer replaces the version Kelbo 2 uses. The installed extensions have to be installed again in Kelbo 3, from its catalog (docs/MIGRATION.md).
+- The official catalog is Kelbo 3's own: `index.json` of [extensions-rs](https://github.com/kelbodev/extensions-rs) (`installable/`), with every extension for Kelbo 3, the ones rewritten in Rust and those still in JavaScript. kelbo-extensions stays Kelbo 2's catalog and is no longer read: in a saved list of catalogs (a `config.json` copied from Kelbo 2) its address, and that of the catalog before the move to Kelbo, become Kelbo 3's, once.
+- The install scripts put Kelbo in `~/.kelbo3/app` (an existing install in `~/.kelbo/app` keeps updating itself where it is).
+- Built-in extensions from extensions-rs at `0a1dbe7` (no change to them since 3.0.0-alpha.5).
+
 ## [3.0.0-alpha.5] - 2026-12-25
 
 Third pre-release published after 3.0.0-alpha.2 (3.0.0-alpha.3 and 3.0.0-alpha.4 were tagged but never released, so their changes are here): the window on Linux, the built-in extensions compiled into the executable, and installed extensions written in Rust, so Node.js is needed only for the installed extensions still written in JavaScript.

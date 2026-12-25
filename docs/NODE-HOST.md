@@ -4,7 +4,7 @@
 
 ## Files
 
-The files of `node-host/` are embedded in the `kelbo` executable and written to `~/.kelbo/node-host/<version>-<hash>/` the first time a version starts, with the core's error catalogs next to them (`public/core/i18n`, read by `lib/errors.js`). Nothing has to be installed next to the executable except Node.js itself (`node` on the `PATH`, or `KELBO_NODE`).
+The files of `node-host/` are embedded in the `kelbo` executable and written to `~/.kelbo3/node-host/<version>-<hash>/` the first time a version starts, with the core's error catalogs next to them (`public/core/i18n`, read by `lib/errors.js`). Nothing has to be installed next to the executable except Node.js itself (`node` on the `PATH`, or `KELBO_NODE`).
 
 | File | |
 |---|---|

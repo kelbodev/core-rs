@@ -8,7 +8,7 @@ One executable: `kelbo` opens its own window (the system's web engine, no browse
 
 ## Install
 
-From the GitHub releases (Linux, macOS, Windows; checked against `SHA256SUMS`), into `~/.kelbo/app` (`config.json` and the rest of `~/.kelbo` are not touched):
+From the GitHub releases (Linux, macOS, Windows; checked against `SHA256SUMS`), into `~/.kelbo3/app` (`config.json` and the rest of `~/.kelbo3` are not touched, nor is Kelbo 2's `~/.kelbo`):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | sh                 # Linux, macOS
@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/kelbodev/core-rs/main/install.sh | 
 irm https://raw.githubusercontent.com/kelbodev/core-rs/main/install.ps1 | iex                     # Windows
 ```
 
-At the first start, with no `~/.kelbo/config.json` and no `KELBO_CONFIG`, Kelbo copies Kelbo 2's `config.json` from `~/kelbo` (or `~/devdock`): same projects, tunnels, connections and master password, and Kelbo 2's file is left as it is ([docs/MIGRATION.md](docs/MIGRATION.md)).
+Kelbo 3 has its own folder, `~/.kelbo3` (`KELBO_HOME` for another), separate from Kelbo 2's `~/.kelbo`. At the first start it copies `~/.kelbo` there (configuration, vault, extension data, MCP token; not the installed extensions, their lock file and backups), and, with no `config.json` yet and no `KELBO_CONFIG`, Kelbo 2's `config.json` from `~/kelbo` (or `~/devdock`): same projects, tunnels, connections and master password. Kelbo 2's files are left as they are ([docs/MIGRATION.md](docs/MIGRATION.md)).
 
 Options: `--dir`, `--version vX.Y.Z`, `--service` (PowerShell: `-Dir`, `-Version`, `-Service`; also `KELBO_DIR`, `KELBO_VERSION`, `KELBO_SERVICE=1`). The command goes in `~/.local/bin` (Windows: the folder is added to the user's `PATH`). The release bundles the built-in extensions, all compiled into the executable: Node.js is needed only for installed extensions with a JavaScript backend.
 
@@ -44,7 +44,7 @@ KELBO_PORT=3600 ./target/release/kelbo mcp          # stdio bridge to the MCP se
 
 A tag `v3.x.y` (the version in `Cargo.toml`) starts `.github/workflows/release.yml`: executables for `x86_64`/`aarch64` Linux, Apple Silicon macOS (`aarch64`; Intel Macs are not built) and `x86_64` Windows, each archive with the built-in extensions (those of [extensions-rs](https://github.com/kelbodev/extensions-rs) at the commit in `EXTENSIONS_SOURCE`, with their npm dependencies) and a `RELEASE` file, and `SHA256SUMS`; the notes come from the version's section of `CHANGELOG.md`. A tag with `-` (`v3.0.0-beta.1`) is a pre-release, offered as an update only to pre-release versions.
 
-Extensions are read from `KELBO_EXTENSIONS_DIR` (built-in; default: `extensions` next to the executable) and `~/.kelbo/extensions` (installed), as in Kelbo 2. The built-in ones are written in Rust and compiled in ([extensions-rs](https://github.com/kelbodev/extensions-rs)); those with a JavaScript backend need Node.js (`node` on the `PATH`, or `KELBO_NODE`): `node-host`, embedded in the executable too, runs them ([docs/NODE-HOST.md](docs/NODE-HOST.md)). `node-host/lib` comes from the same Kelbo 2 commit; `node-host/vendor/express.js` is Kelbo 2's Express in one file (`scripts/vendor-express.sh <checkout of Kelbo 2>`).
+Extensions are read from `KELBO_EXTENSIONS_DIR` (built-in; default: `extensions` next to the executable) and `~/.kelbo3/extensions` (installed, from Kelbo 3's own catalog: `installable/` of [extensions-rs](https://github.com/kelbodev/extensions-rs), `index.json`; Kelbo 2's catalog, kelbo-extensions, is separate). The built-in ones are written in Rust and compiled in ([extensions-rs](https://github.com/kelbodev/extensions-rs)); those with a JavaScript backend need Node.js (`node` on the `PATH`, or `KELBO_NODE`): `node-host`, embedded in the executable too, runs them ([docs/NODE-HOST.md](docs/NODE-HOST.md)). `node-host/lib` comes from the same Kelbo 2 commit; `node-host/vendor/express.js` is Kelbo 2's Express in one file (`scripts/vendor-express.sh <checkout of Kelbo 2>`).
 
 ## Tests
 

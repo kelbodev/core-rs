@@ -107,8 +107,8 @@ fn main() {
         .set_nonblocking(true)
         .expect("socket non bloccante");
 
-    // ~/.devdock → ~/.kelbo prima di leggere la cartella (come Kelbo 2 all'avvio)
-    env::migrate_home(&settings);
+    // primo avvio: ~/.kelbo3 da una copia di ~/.kelbo (senza le estensioni installate)
+    env::adopt_kelbo2_home(&settings);
     // primo avvio accanto a Kelbo 2: la sua configurazione copiata (non spostata)
     env::adopt_kelbo2_config(&settings);
     let config = settings.config_path();

@@ -332,8 +332,8 @@ fn show_preview(p: &Value) -> bool {
 /// `kelbo ext <comando> …` → codice di uscita
 pub fn ext(args: &[String]) -> i32 {
     let settings = crate::env::Settings::from_env();
-    // ~/.devdock → ~/.kelbo prima di leggere le estensioni installate (come all'avvio del server)
-    crate::env::migrate_home(&settings);
+    // ~/.kelbo3 da ~/.kelbo prima di leggere le estensioni installate (come all'avvio del server)
+    crate::env::adopt_kelbo2_home(&settings);
     let mut yes = false;
     let mut flags: Map<String, Value> = Map::new();
     let mut rest: Vec<String> = Vec::new();

@@ -248,7 +248,7 @@ test('kelbo service print: unità systemd con questo eseguibile e le variabili d
   assert.equal(fs.existsSync(path.join(home, '.config')), false);
 });
 
-test('primo avvio accanto a Kelbo 2: config.json di ~/kelbo copiato in ~/.kelbo, quello di Kelbo 2 non toccato', { skip: process.platform === 'win32' }, async () => {
+test('primo avvio accanto a Kelbo 2: config.json di ~/kelbo copiato in ~/.kelbo3, quello di Kelbo 2 non toccato', { skip: process.platform === 'win32' }, async () => {
   const home = tmpDir('rs-adopt-');
   fs.mkdirSync(path.join(home, 'kelbo'));
   const old = { projects: [{ id: 'p', label: 'P', path: home }] };
@@ -256,17 +256,47 @@ test('primo avvio accanto a Kelbo 2: config.json di ~/kelbo copiato in ~/.kelbo,
   const port = await freePort();
   const child = await startApp(path.dirname(EXE), { KELBO_PORT: String(port), HOME: home });
   try {
-    const copied = path.join(home, '.kelbo', 'config.json');
+    const copied = path.join(home, '.kelbo3', 'config.json');
     assert.ok(fs.existsSync(copied));
     assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['p']);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'kelbo', 'config.json'))), old);
   } finally { child.kill(); await new Promise(r => child.once('exit', r)); }
-  // al secondo avvio non si ricopia: ~/.kelbo/config.json è suo
+  // al secondo avvio non si ricopia: ~/.kelbo3/config.json è suo
   fs.writeFileSync(path.join(home, 'kelbo', 'config.json'), JSON.stringify({ projects: [] }));
   const again = await startApp(path.dirname(EXE), { KELBO_PORT: String(port), HOME: home });
   try {
     assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['p']);
   } finally { again.kill(); await new Promise(r => again.once('exit', r)); }
+});
+
+test('primo avvio: ~/.kelbo copiata in ~/.kelbo3 senza le estensioni installate, ~/.kelbo non toccata', { skip: process.platform === 'win32' }, async () => {
+  const home = tmpDir('rs-home3-');
+  const k2 = path.join(home, '.kelbo');
+  fs.mkdirSync(path.join(k2, 'extensions', 'notes'), { recursive: true });
+  fs.writeFileSync(path.join(k2, 'extensions', 'notes', 'setting.json'), '{}');
+  fs.writeFileSync(path.join(k2, 'extensions.lock.json'), '{"extensions":{}}');
+  fs.mkdirSync(path.join(k2, 'backups'));
+  fs.mkdirSync(path.join(k2, 'data', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(k2, 'data', 'x', 'f.txt'), 'dati');
+  const config = { projects: [{ id: 'q', label: 'Q', path: home }] };
+  fs.writeFileSync(path.join(k2, 'config.json'), JSON.stringify(config));
+  // l'installazione mette app prima del primo avvio: la copia si fa lo stesso
+  fs.mkdirSync(path.join(home, '.kelbo3', 'app'), { recursive: true });
+  const before = JSON.stringify(fs.readdirSync(k2).sort());
+  const port = await freePort();
+  const child = await startApp(path.dirname(EXE), { KELBO_PORT: String(port), HOME: home });
+  try {
+    const k3 = path.join(home, '.kelbo3');
+    assert.deepEqual((await call(port, 'GET', '/api/core/projects')).json.projects.map(p => p.id), ['q']);
+    assert.equal(fs.readFileSync(path.join(k3, 'data', 'x', 'f.txt'), 'utf8'), 'dati');
+    assert.ok(fs.existsSync(path.join(k3, 'app')));
+    for (const f of ['extensions.lock.json', 'backups']) assert.equal(fs.existsSync(path.join(k3, f)), false, f);
+    assert.equal(fs.existsSync(path.join(k3, 'extensions', 'notes')), false);
+    assert.equal(fs.readFileSync(path.join(k3, '.from-kelbo2'), 'utf8').trim(), k2);
+    // ~/.kelbo com'era
+    assert.equal(JSON.stringify(fs.readdirSync(k2).sort()), before);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(k2, 'config.json'))), config);
+  } finally { child.kill(); await new Promise(r => child.once('exit', r)); }
 });
 
 const portOpen = port => new Promise(resolve => {
@@ -433,4 +463,15 @@ test('installazione: eseguibile dalla release del tag, controllato con SHA256SUM
   } finally {
     await srv.stop(); assets.close();
   }
+});
+
+test('catalogo ufficiale di Kelbo 3 (extensions-rs): quelli di Kelbo 2 nella lista salvata diventano quello, una volta sola', async () => {
+  const srv = await startServer({ projects: [] }, { extensions: null });
+  try {
+    const official = 'https://raw.githubusercontent.com/kelbodev/extensions-rs/main/index.json';
+    const kelbo2 = 'https://raw.githubusercontent.com/kelbodev/kelbo-extensions/main/index.json';
+    const legacy = 'https://raw.githubusercontent.com/codo82/devdock-extensions/main/index.json';
+    const r = await srv.request('PUT', '/api/core/extensions-admin/catalogs', { body: { catalogs: [kelbo2, 'http://127.0.0.1:1/x.json', legacy] } });
+    assert.deepEqual(r.json.catalogs, [official, 'http://127.0.0.1:1/x.json']);
+  } finally { await srv.stop(); }
 });

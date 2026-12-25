@@ -296,7 +296,7 @@
   "core.ext.preview": "Preview",
   "core.ext.repoRequired": "Enter the repository URL",
   "core.ext.catalogs": "Catalogs",
-  "core.ext.catalogsHint": "One URL per line of a JSON file listing extensions (code, name, description, repository and folder). The official kelbo-extensions catalog is the default; an empty list uses no catalog.",
+  "core.ext.catalogsHint": "One URL per line of a JSON file listing extensions (code, name, description, repository and folder). The official catalog of Kelbo 3 (extensions-rs) is the default; an empty list uses no catalog.",
   "core.ext.catalogsSaved": "Catalogs saved",
   "core.ext.previewing": "Reading the repository…",
   "core.ext.optional": "optional",
