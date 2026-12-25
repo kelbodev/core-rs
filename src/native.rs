@@ -52,9 +52,10 @@ pub fn exists(code: &str) -> bool {
     )
 }
 
-/// Il manifest chiede un backend nativo
+/// Il manifest chiede un backend in Rust: compilato nel core (`native`) o eseguibile a parte
+/// (`executable`, le estensioni installate)
 pub fn wanted(manifest: &Value) -> bool {
-    manifest["backend"]["native"] == true
+    manifest["backend"]["native"] == true || crate::process::executable(manifest).is_some()
 }
 
 /// Un'estensione nativa avviata: l'istanza e gli errori con il suo catalogo
@@ -69,11 +70,14 @@ pub struct Running {
 /// delle sezioni di config e cosa offre (`running`).
 pub fn start(e: &Ext, app: Weak<AppState>) -> Result<(Running, Started), String> {
     let code = e.code();
-    if e.source != "builtin" {
-        return Err("backend nativo solo per le estensioni incluse".into());
-    }
-    if !exists(code) {
-        return Err("backend nativo non presente in questa versione di Kelbo".into());
+    let executable = crate::process::executable(&e.manifest);
+    if executable.is_none() {
+        if e.source != "builtin" {
+            return Err("backend nativo solo per le estensioni incluse".into());
+        }
+        if !exists(code) {
+            return Err("backend nativo non presente in questa versione di Kelbo".into());
+        }
     }
     let errors = Errors::extension(code, &e.dir);
     let owned: HashSet<String> = e.config_keys().into_iter().collect();
@@ -83,7 +87,12 @@ pub fn start(e: &Ext, app: Weak<AppState>) -> Result<(Running, Started), String>
         errors: errors.clone(),
         owned,
     });
-    let ext = create(code, ctx).ok_or("backend nativo non presente in questa versione di Kelbo")?;
+    let ext = match executable {
+        Some(name) => crate::process::start(code, &e.dir, &name, ctx)?,
+        None => {
+            create(code, ctx).ok_or("backend nativo non presente in questa versione di Kelbo")?
+        }
+    };
     let handlers = ext.handlers();
     let tools = ext.tools();
     let mut missing: Vec<String> = vec![];
@@ -630,7 +639,12 @@ pub fn api_error(errors: &Errors, e: &kelbo_ext::Error) -> ApiError {
         };
     }
     if e.internal {
-        return Errors::core().internal(&crate::js::string(e.params.get("error")));
+        let mut out = Errors::core().internal(&crate::js::string(e.params.get("error")));
+        // 502: il processo di un'estensione installata si sta riavviando
+        if status == StatusCode::BAD_GATEWAY {
+            out.status = status;
+        }
+        return out;
     }
     let mut out = errors.error(status, &e.name, e.params.clone());
     for (k, v) in &e.extra {

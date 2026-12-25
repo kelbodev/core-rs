@@ -24,6 +24,23 @@ pub fn contract_version() -> &'static str {
     })
 }
 
+/// Il range e la versione con cui si controlla un manifest: `kelbo3` (le estensioni solo per
+/// Kelbo 3, eseguibili in Rust) rispetto alla versione di Kelbo 3; altrimenti `kelbo` rispetto al
+/// contratto (le estensioni scritte per 2.x). Kelbo 2 legge solo `kelbo`, che per quelle solo per
+/// Kelbo 3 è un range che non soddisfa (`>=3`), e resta all'ultima versione JavaScript.
+pub fn requirement(manifest: &Value) -> (String, &'static str) {
+    match manifest.get("kelbo3").and_then(Value::as_str) {
+        Some(r) => (r.to_string(), env!("CARGO_PKG_VERSION")),
+        None => (js::string(manifest.get("kelbo")), contract_version()),
+    }
+}
+
+/// Il manifest va bene per questo Kelbo (`requirement`)
+pub fn compatible(manifest: &Value) -> bool {
+    let (range, version) = requirement(manifest);
+    semver::satisfies(version, &range)
+}
+
 /// Chi avvia i backend (node-host per quelli JavaScript)
 pub trait Backend: Send + Sync {
     /// Avvia il backend; `Ok` con quello che ha dichiarato (sezioni di config con le loro regole)
@@ -302,8 +319,7 @@ impl Extensions {
         match parsed {
             Ok(m) => {
                 ext.manifest = m;
-                let range = js::string(ext.manifest.get("kelbo"));
-                let version = contract_version();
+                let (range, version) = requirement(&ext.manifest);
                 if !semver::satisfies(version, &range) {
                     ext.state = "disabled".into();
                     ext.incompatible = true;
@@ -1077,7 +1093,13 @@ mod tests {
                 json!({ "dependencies": [{ "code": "d", "required": true }] }),
             ),
         );
-        write(&root, "f", man("f", json!({ "kelbo": "^3.0" })));
+        write(&root, "f", man("f", json!({ "kelbo": "^4.0" })));
+        // solo per Kelbo 3: confrontato con la versione di Kelbo 3, non con il contratto 2.x
+        write(
+            &root,
+            "g",
+            man("g", json!({ "kelbo": ">=3", "kelbo3": ">=3.0.0-alpha.4" })),
+        );
         let store = Arc::new(Store::new(tmp.path().join("c.json"), Errors::core()));
         let x = Extensions::new(vec![(root, "builtin".into())], store);
         x.load();
@@ -1088,6 +1110,7 @@ mod tests {
         assert_eq!(st("c"), "disabled");
         assert_eq!(st("d"), "disabled");
         assert_eq!(st("f"), "disabled");
+        assert_ne!(st("g"), "disabled");
         let f = list.iter().find(|e| e["code"] == "f").unwrap();
         assert_eq!(f["errorInfo"]["code"], "core.ext_requires_core");
         assert_eq!(x.codes_at(&["tab"]), ["a"]);

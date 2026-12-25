@@ -212,6 +212,13 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
         }
     }
 
+    // "kelbo3": range sulla versione di Kelbo 3, per le estensioni solo per Kelbo 3
+    if present(f("kelbo3"))
+        && !f("kelbo3").is_some_and(|v| v.as_str().is_some_and(|r| !r.trim().is_empty()))
+    {
+        fail!("\"kelbo3\" deve essere un intervallo di versioni");
+    }
+
     let config = match list_or_empty(f("config")) {
         Some(c) if c.iter().all(|k| config_key_ok(&js::string_of(k))) => c,
         _ => fail!("\"config\" deve essere una lista di chiavi"),
@@ -219,8 +226,20 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
     let backend = f("backend");
     if present(backend) {
-        // "native": true → backend in Rust compilato nel core (crate::native), senza modulo
-        if get(backend, "native") != Some(&Value::Bool(true)) && !is_file(get(backend, "module")) {
+        // "native": true → backend in Rust compilato nel core (crate::native), senza modulo;
+        // "executable": "<nome>" → eseguibile a parte in bin/ (crate::process), estensioni installate
+        let executable = get(backend, "executable");
+        if let Some(x) = executable
+            && !x
+                .as_str()
+                .is_some_and(|n| crate::process::path_of(std::path::Path::new(""), n).is_some())
+        {
+            fail!("\"backend.executable\" deve essere il nome di un file in bin/");
+        }
+        if get(backend, "native") != Some(&Value::Bool(true))
+            && executable.is_none()
+            && !is_file(get(backend, "module"))
+        {
             fail!("\"backend.module\" deve essere un file nella cartella");
         }
         let Some(routes) = list_or_empty(get(backend, "routes")) else {

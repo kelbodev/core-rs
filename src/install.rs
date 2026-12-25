@@ -709,8 +709,7 @@ impl Installer {
             let mut found = None;
             for (i, v) in versions.iter().take(tries).enumerate() {
                 let s = self.stage(errors, &src, Some(&v.tag))?;
-                let range = crate::js::string(s.manifest.get("kelbo"));
-                if crate::semver::satisfies(core_version, &range) || i == tries - 1 {
+                if crate::extensions::compatible(&s.manifest) || i == tries - 1 {
                     found = Some((s, Some(v.clone())));
                     break;
                 }
@@ -770,7 +769,7 @@ impl Installer {
             "description": if crate::js::truthy(m.get("description")) { m["description"].clone() } else { json!("") },
             "version": m["version"], "kelbo": range, "devdock": range,
             "icon": or_null("icon"), "color": m.get("color").cloned().unwrap_or(Value::Null),
-            "compatible": crate::semver::satisfies(core_version, &range), "coreVersion": core_version,
+            "compatible": crate::extensions::compatible(&m), "coreVersion": core_version,
             "versions": versions.iter().map(|v| json!({ "tag": v.tag, "version": v.version })).collect::<Vec<_>>(),
             "dependencies": deps,
             "missing": missing,

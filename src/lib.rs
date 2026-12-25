@@ -20,6 +20,7 @@ pub mod layout;
 pub mod manifest;
 pub mod mcp;
 pub mod native;
+pub mod process;
 pub mod projects;
 pub mod routes;
 pub mod security;
