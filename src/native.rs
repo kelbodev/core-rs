@@ -26,6 +26,7 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
         "mock-server" => Some(kelbo_ext_mock_server::create(ctx)),
         "npm" => Some(kelbo_ext_npm::create(ctx)),
         "git" => Some(kelbo_ext_git::create(ctx)),
+        "http-client" => Some(kelbo_ext_http_client::create(ctx)),
         _ => None,
     }
 }
@@ -34,7 +35,7 @@ pub fn create(code: &str, ctx: Arc<dyn Ctx>) -> Option<Box<dyn Extension>> {
 pub fn exists(code: &str) -> bool {
     matches!(
         code,
-        "env" | "tunnels" | "dashboard" | "mock-server" | "npm" | "git"
+        "env" | "tunnels" | "dashboard" | "mock-server" | "npm" | "git" | "http-client"
     )
 }
 
@@ -367,6 +368,34 @@ impl Ctx for CoreCtx {
             && state.extensions.get(code).is_some_and(|e| e.usable())
     }
 
+    fn dir(&self) -> PathBuf {
+        self.app
+            .upgrade()
+            .and_then(|s| s.extensions.get(&self.code))
+            .map(|e| e.dir.clone())
+            .unwrap_or_default()
+    }
+
+    fn vault_state(&self) -> kelbo_ext::Result<String> {
+        let state = self.state()?;
+        state
+            .vault
+            .state()
+            .map(str::to_string)
+            .map_err(|e| foreign(&e))
+    }
+
+    fn vault_encrypt(&self, plaintext: &str) -> kelbo_ext::Result<Value> {
+        self.state()?
+            .vault
+            .encrypt(plaintext)
+            .map_err(|e| foreign(&e))
+    }
+
+    fn vault_decrypt(&self, bx: &Value) -> kelbo_ext::Result<String> {
+        self.state()?.vault.decrypt(bx).map_err(|e| foreign(&e))
+    }
+
     fn service_call(&self, code: &str, name: &str, args: &[Value]) -> kelbo_ext::Result<Value> {
         let state = self
             .app
@@ -379,6 +408,59 @@ impl Ctx for CoreCtx {
         }
         call_service(&state, code, name, args)
             .map_err(|e| kelbo_ext::Error::with_body(e.status.as_u16(), body_of(&e)))
+    }
+}
+
+impl CoreCtx {
+    fn state(&self) -> kelbo_ext::Result<Arc<AppState>> {
+        self.app
+            .upgrade()
+            .ok_or_else(|| kelbo_ext::Error::internal("Kelbo si sta chiudendo"))
+    }
+}
+
+/// Un errore del core (vault bloccato…) rimandato com'è dall'estensione
+fn foreign(e: &ApiError) -> kelbo_ext::Error {
+    kelbo_ext::Error::with_body(e.status.as_u16(), body_of(e))
+}
+
+/// Il vault avvisa anche le estensioni in Rust (`ctx.vault.register` di Kelbo 2): blocco e reset
+pub struct VaultHooks(pub Weak<AppState>);
+
+impl crate::vault::Hooks for VaultHooks {
+    fn locked(&self) {
+        let Some(state) = self.0.upgrade() else {
+            return;
+        };
+        for (_, r) in state.extensions.natives() {
+            r.ext.vault_lock();
+        }
+    }
+
+    fn reset(&self, cfg: &crate::config::Cfg) -> Result<Map<String, Value>, ApiError> {
+        let mut out = Map::new();
+        let Some(state) = self.0.upgrade() else {
+            return Ok(out);
+        };
+        for (code, r) in state.extensions.natives() {
+            let owned = state
+                .extensions
+                .get(&code)
+                .map(|e| e.config_keys())
+                .unwrap_or_default();
+            for (k, v) in r
+                .ext
+                .vault_reset(cfg)
+                .map_err(|e| api_error(&r.errors, &e))?
+            {
+                if !owned.contains(&k) {
+                    return Err(Errors::core()
+                        .internal(&format!("[vault] {code} non può scrivere la sezione {k}")));
+                }
+                out.insert(k, v);
+            }
+        }
+        Ok(out)
     }
 }
 

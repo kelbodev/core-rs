@@ -11,6 +11,8 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - `mock-server` in Rust too: the mock servers are Kelbo's own HTTP listeners (no Node.js), with the same routes, call log, events stream, MCP tools and answers, byte for byte, as the JavaScript ones.
 - `npm` in Rust too: scripts as tracked processes in their own process group, logs and their stream, ports, linked tunnels (started through `tunnels`, Rust to Rust), with the same answers as before; `ports` and `pm2` keep using its services.
 - `git` in Rust too: status, diffs, commits, branches, merges and conflicts, actions with their output stream, push profiles and the repository watch, with the same answers as before; `db-client` keeps using its `repos` service.
+- `http-client` in Rust too: sections, environments, users and their tokens (login, OAuth with the local redirect listener), sending requests, Express route discovery, with the same answers as before; secrets stay in the vault, cleared on lock and removed on reset as before.
+- For the extensions in Rust: the extension folder (`ctx.dir`), the vault (state, encrypt, decrypt) and the vault lock and reset hooks (as `vault.register({ lock, reset })`).
 - For the extensions in Rust: errors with extra fields in the answer (as `ctx.error(status, name, params, extra)`, e.g. the files of `git.dirty`).
 - For the extensions in Rust: request headers, SSE event ids and closing the stream, `ctx.dataDir()`, and calls to the services of another Rust extension.
 - `npm` (from extensions-rs): when a script ends within 100 ms of its start, pages get a separate event for the end too (both were merged into one).

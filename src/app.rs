@@ -87,6 +87,9 @@ impl AppState {
             .build_http(),
         });
         state.extensions.set_app(Arc::downgrade(&state));
+        state
+            .vault
+            .set_native_hooks(Arc::new(crate::native::VaultHooks(Arc::downgrade(&state))));
         // tratti dei progetti portati dalle estensioni attive (accese, spente o ricaricate valgono subito)
         let weak = Arc::downgrade(&state);
         state.traits.set_source(Arc::new(move || {

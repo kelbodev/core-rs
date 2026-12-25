@@ -73,6 +73,8 @@ pub struct Vault {
     session: Mutex<Session>,
     throttle: Mutex<Throttle>,
     hooks: std::sync::RwLock<Option<Arc<dyn Hooks>>>,
+    /// le estensioni in Rust (compilate nel core), avvisate come quelle di node-host
+    native_hooks: std::sync::OnceLock<Arc<dyn Hooks>>,
     /// chiavi dei vault di file importati (`ctx.vault.openForeign`): restano nel core
     foreign: Mutex<Vec<Key>>,
 }
@@ -95,6 +97,7 @@ impl Vault {
             session: Mutex::default(),
             throttle: Mutex::default(),
             hooks: std::sync::RwLock::new(None),
+            native_hooks: std::sync::OnceLock::new(),
             foreign: Mutex::default(),
         }
     }
@@ -103,8 +106,16 @@ impl Vault {
         *self.hooks.write().expect("hooks") = Some(h);
     }
 
-    fn hooks(&self) -> Option<Arc<dyn Hooks>> {
-        self.hooks.read().expect("hooks").clone()
+    pub fn set_native_hooks(&self, h: Arc<dyn Hooks>) {
+        let _ = self.native_hooks.set(h);
+    }
+
+    /// node-host e le estensioni in Rust
+    fn all_hooks(&self) -> Vec<Arc<dyn Hooks>> {
+        let host = self.hooks.read().expect("hooks").clone();
+        host.into_iter()
+            .chain(self.native_hooks.get().cloned())
+            .collect()
     }
 
     fn err(&self, status: StatusCode, name: &str) -> ApiError {
@@ -130,8 +141,10 @@ impl Vault {
 
     pub fn lock(&self) {
         let was_open = self.session.lock().expect("sessione").key.take().is_some();
-        if was_open && let Some(h) = self.hooks() {
-            h.locked();
+        if was_open {
+            for h in self.all_hooks() {
+                h.locked();
+            }
         }
     }
 
@@ -317,9 +330,9 @@ impl Vault {
         if confirm.and_then(Value::as_str) != Some("RESET") {
             return Err(self.err(StatusCode::BAD_REQUEST, "confirm_missing"));
         }
-        let hooks = self.hooks();
+        let hooks = self.all_hooks();
         self.store.update_with(true, |cfg| {
-            if let Some(h) = &hooks {
+            for h in &hooks {
                 for (k, v) in h.reset(cfg)? {
                     cfg.insert(k, v);
                 }

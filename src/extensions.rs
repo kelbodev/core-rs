@@ -779,6 +779,16 @@ impl Extensions {
         self.native.read().expect("native").get(code).cloned()
     }
 
+    /// Le estensioni in Rust avviate
+    pub fn natives(&self) -> Vec<(String, crate::native::Running)> {
+        self.native
+            .read()
+            .expect("native")
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
+    }
+
     /// Le estensioni come sono adesso (copia)
     pub fn all(&self) -> Arc<Vec<Ext>> {
         self.snapshot.read().expect("snapshot").clone()
