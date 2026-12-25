@@ -62,12 +62,10 @@ The extensions of kelbo-extensions rewritten in Rust stay installable and remova
 - [x] **M7.1** The process contract: `kelbo-ext-process` in extensions-rs (`run(create)`: the `Ctx` of the extension over JSON-RPC to the core, the core's calls to `Extension` served), `src/process.rs` in the core (the executable started, stopped and restarted after a crash; routes, streams, downloads, MCP tools, sections, services, providers, events, vault hooks through the same code as the compiled-in ones). Manifest: `"backend": { "executable": "<name>", "routes": [...] }`, the executable in `bin/` of the extension folder. Tested with an example extension built in CI
 - [ ] **M7.2** Install and update: the executable for the running target downloaded from the release of the extension's tag (`<code>@<version>`, asset `<name>-<target>[.exe]`, checked against the release's `SHA256SUMS`), kept on update and restore as the rest of the folder; versions for Kelbo 3 only say `"kelbo": ">=3"` and `"kelbo3": "<range>"` (checked against the version of Kelbo 3: done with M7.1), so Kelbo 2 keeps the last JavaScript version; `kelbo ext` on the command line
 - [ ] **M7.3** kelbo-extensions: Cargo workspace, CI building the executables for the four targets, releases with the assets, tests against Kelbo 3
-- [ ] **M7.4** The most used: `notes`, `ports`, `pm2`, `monitor`, `toolbox`, `script`, `terminal` (`portable-pty`), `editor` (with its language-server manager; the `lsp-*` providers stay JavaScript, the language servers are Node.js programs anyway)
+- [ ] **M7.4** By the user's priority, one at a time: `toolbox`, `notes`, `terminal` (`portable-pty` in place of `node-pty`), `color-picker`, `editor` (with its language-server manager; the `lsp-*` providers stay JavaScript, called through `node-host`, since the language servers are Node.js programs anyway)
+- [ ] **M7.5** Providers served by an executable (calls over RPC, as for the JavaScript ones), needed by the tunnel transports and the database engines
+- [ ] **M7.6** The rest: `ports`, `pm2`, `monitor`, `script`, `db-diagram`, `angular-cli`, `kubectl`, `docker`, `mongo-client`, then the database engines (`db-sqlite` with `rusqlite`, `db-postgres`, `db-mssql`; `db-oracle` stays JavaScript: the Rust driver needs the Oracle Instant Client). Not ported: `calculator`, `swagger`, the themes (no backend) and the `lsp-*` providers
 
 ## After 3.0.0: native interface
 
 The basic functions of the shell rewritten as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel); the sections of the extensions stay web pages in the webview. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
-
-## Then
-
-The other installable extensions in Rust (M7): the database engines (`db-postgres`, `db-sqlite`, `db-mssql`, `db-oracle`, `mongo-client`, `db-diagram`), `docker`, `kubectl`, `angular-cli`, `swagger`, `color-picker`.
