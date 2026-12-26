@@ -92,6 +92,8 @@ An installed extension (`installable/` of extensions-rs, M7) can be written in R
 
 ## Native interface (direction)
 
+Decided after 3.0.0-alpha.6 (ROADMAP, "After 3.0.0"): not only the shell, but the extensions' sections too become native through a described interface, a tree of native components declared by the extension, where only the parts that need a web engine (terminal, code editor, diagrams) are declared as web blocks, each a webview inside the native layout. The paragraph below is the first step of that direction.
+
 The window opens the way to native parts of the interface: once 3.0.0 is out, the basic functions of the shell (header, project sidebar, settings and vault dialogs, extensions panel) can be rewritten as native widgets one at a time, while the sections of the extensions stay web pages in the webview (they are what keeps installable extensions possible). Open points before starting: the toolkit (it must live next to the webview in the same window on all three systems), one look for native and web parts (themes, the `it`/`en` catalogs shared with the frontend). Kelbo is local only (it listens on `127.0.0.1`, and remote use is not a goal), so a part made native does not keep a web version for a browser tab.
 
 ## Built-in extensions

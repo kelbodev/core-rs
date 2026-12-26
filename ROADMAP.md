@@ -68,4 +68,9 @@ The extensions of kelbo-extensions rewritten in Rust stay installable and remova
 
 ## After 3.0.0: native interface
 
-The basic functions of the shell rewritten as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel); the sections of the extensions stay web pages in the webview. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
+Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions' sections included, and the web stays only where it is needed. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
+
+- The shell as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel).
+- A described interface for the extensions: an extension declares its section as a tree of native components (lists, tables, forms, buttons, tabs, splits, toolbars, status texts) bound to its routes and events, and Kelbo draws it with native widgets. Only the parts that need a web engine are declared as web blocks inside that tree (the terminal's xterm, the editor's CodeMirror, diagrams), each a webview of its own in the native layout. So the terminal has native tabs, toolbar and settings around a web terminal.
+- A new contract next to the current one, not in its place: an extension that keeps a web section works as today (Kelbo 2's contract stays the same), the built-in and installable extensions move one at a time.
+- Open points before starting: the toolkit (native widgets and several webviews in one window on the three systems), the set of components and how they bind to data and actions, themes and the `it`/`en` catalogs shared by native and web parts, keyboard and focus across native and web parts.
