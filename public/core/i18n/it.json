@@ -435,5 +435,9 @@
   "core.json.collapseAllTitle": "Chiudi tutto sotto il primo livello",
   "core.json.treeHint": "▾ chiude un livello, Alt+clic anche quelli dentro",
   "core.vault.show": "Mostra la password",
-  "core.vault.hide": "Nascondi la password"
+  "core.vault.hide": "Nascondi la password",
+  "core.copied": "Copiato negli appunti",
+  "core.eyedropper.hint": "Clic per prendere il colore · Esc o tasto destro per annullare",
+  "core.eyedropper.failed": "Lo schermo non si può leggere: {error}",
+  "core.eyedropper.failedMac": "Lo schermo non si può leggere ({error}): su macOS serve il permesso Registrazione dello schermo per Kelbo, in Impostazioni di Sistema → Privacy e sicurezza"
 }

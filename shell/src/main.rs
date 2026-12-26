@@ -7,6 +7,7 @@
 //! [--select <codice>@<secondi>] [--action <id>@<secondi>] [--parent]` (`--parent`: avviata da
 //! `kelbo`, che la tiene legata a sé con lo stdin)
 
+mod dropper;
 mod icons;
 mod native;
 mod section;

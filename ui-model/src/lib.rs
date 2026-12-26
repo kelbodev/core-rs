@@ -211,6 +211,8 @@ pub enum Action {
     },
     /// apre un pannello del core (`{ "core": "projects" }`: progetti, estensioni, MCP)
     Core(String),
+    /// il contagocce su tutto lo schermo: il colore scelto (`#rrggbb`) va nella chiave dello stato
+    Eyedropper(String),
     Do(Vec<Action>),
 }
 
@@ -287,6 +289,14 @@ impl Action {
         if let Some(c) = m.get("link") {
             only(&["link"])?;
             return Ok(Action::Link(c.clone()));
+        }
+        if let Some(k) = m.get("eyedropper") {
+            only(&["eyedropper"])?;
+            return k
+                .as_str()
+                .filter(|k| !k.is_empty())
+                .map(|k| Action::Eyedropper(k.to_string()))
+                .ok_or_else(|| "eyedropper: the state key that gets the color".into());
         }
         if let Some(c) = m.get("core") {
             only(&["core"])?;
@@ -1305,6 +1315,11 @@ impl Check<'_> {
             // le chiavi sono dello stato dell'altra estensione: qui si controllano solo i valori
             Action::Section { set, .. } => set.values().for_each(|v| self.value(at, v, vars)),
             Action::Close | Action::Core(_) => {}
+            Action::Eyedropper(k) => {
+                if !self.ui.state.contains_key(k) {
+                    self.bad(at, format!("eyedropper: {k:?} is not in state"));
+                }
+            }
             Action::Copy(v) | Action::Link(v) => self.value(at, v, vars),
             Action::Web { message, .. } => self.value(at, message, vars),
             Action::Do(list) => list.iter().for_each(|a| self.action(at, a, vars)),

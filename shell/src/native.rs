@@ -701,6 +701,33 @@ impl Runtime {
                 (self.open_section)(code)
             }
             Action::Core(panel) => (self.open_section)(format!("\u{1}{panel}")),
+            Action::Eyedropper(key) => {
+                let hint = self.sections[idx].t("core.eyedropper.hint");
+                crate::dropper::start(
+                    self.ui.as_weak(),
+                    hint,
+                    move |hex| {
+                        if let Some(hex) = hex {
+                            with_rt(|rt| {
+                                rt.web_reply(idx, json!({ "ui": { "set": { key: hex } } }))
+                            });
+                        }
+                    },
+                    move |error| {
+                        with_rt(|rt| {
+                            let mut p = Map::new();
+                            p.insert("error".into(), json!(error));
+                            let key = if cfg!(target_os = "macos") {
+                                "core.eyedropper.failedMac"
+                            } else {
+                                "core.eyedropper.failed"
+                            };
+                            let t = rt.sections[idx].tp(key, &p);
+                            rt.toast(t, true);
+                        });
+                    },
+                );
+            }
             Action::Web { id, message } => {
                 let message = self.sections[idx].eval(&message, &vars);
                 self.web_messages.push((idx, id, message));

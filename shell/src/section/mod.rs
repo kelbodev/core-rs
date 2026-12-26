@@ -296,6 +296,11 @@ impl Section {
         resolve(&self.catalog, key, &Map::new())
     }
 
+    /// Un testo del catalogo con i suoi parametri
+    pub fn tp(&self, key: &str, params: &Map<String, Value>) -> String {
+        resolve(&self.catalog, key, params)
+    }
+
     /// Le scelte di una select: (valore, etichetta)
     fn options(&self, k: usize, vars: &Map<String, Value>) -> Vec<(Value, String)> {
         let o = &self.plan.selects[k].options;

@@ -266,3 +266,27 @@ fn testo_con_se_e_sezione_di_un_altra_estensione() {
     assert!(problems.contains("nope"), "{problems}");
     assert!(problems.contains("missing"), "{problems}");
 }
+
+#[test]
+fn contagocce_in_una_chiave_dello_stato() {
+    let mut catalog = serde_json::Map::new();
+    catalog.insert("pick".into(), json!("prendi"));
+    let ctx = Context::from_manifest(&json!({}), &serde_json::Value::Object(catalog));
+    let ui = |action: serde_json::Value| {
+        json!({ "version": 1, "state": { "color": "" }, "root": {
+            "type": "button", "label": "pick", "action": action
+        } })
+        .to_string()
+    };
+    load(&ui(json!({ "eyedropper": "color" })), &ctx).unwrap_or_else(|p| panic!("{p:#?}"));
+    let problems = format!(
+        "{:?}",
+        load(&ui(json!({ "eyedropper": "other" })), &ctx).unwrap_err()
+    );
+    assert!(
+        problems.contains("\\\"other\\\" is not in state"),
+        "{problems}"
+    );
+    assert!(load(&ui(json!({ "eyedropper": "" })), &ctx).is_err());
+    assert!(load(&ui(json!({ "eyedropper": "color", "x": 1 })), &ctx).is_err());
+}
