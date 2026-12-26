@@ -38,12 +38,12 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `tabs` | `tabs: [{ id, label, child }]` |
 | `toolbar` | `children` |
 | `text` | `text`, `style` (`normal`, `muted`, `mono`, `title`, `badge`) |
-| `value` | `value` (a path, shown as it is), `style`, `missing` (text when the value is empty) |
+| `value` | `value` (a path, shown as it is: a list joined with `, `, an empty value as `—`), `style`, `missing` (text when the value is empty) |
 | `input` | `bind` (state name), `placeholder` |
 | `checkbox` | `bind`, `label` |
 | `select` | `bind`, `options: [{ value, label }]` or `options: "<path to a list>"` with `value` and `label` fields |
 | `button` | `label`, `icon`, `variant` (`ghost`, `primary`, `danger`), `action`, `visible` (path) |
-| `table` | `rows` (path to a list), `columns: [{ header, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to) |
+| `table` | `rows` (path to a list), `columns: [{ header?, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to) |
 | `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
 
 A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.

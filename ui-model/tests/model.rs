@@ -23,7 +23,7 @@ fn ctx() -> Context {
         "col.user",
         "col.startedBy",
         "col.command",
-        "col.actions",
+        "noMatch",
         "stop",
         "confirm.title",
         "confirm.text",

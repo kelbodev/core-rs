@@ -11,7 +11,7 @@ pub const MAX_DEPTH: usize = 64;
 pub const MAX_NODES: usize = 2000;
 
 /// `ui.json`
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ui {
     pub version: u64,
@@ -23,7 +23,7 @@ pub struct Ui {
 }
 
 /// Una sorgente di dati: una rotta GET dell'estensione
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Source {
     pub get: String,
@@ -32,7 +32,7 @@ pub struct Source {
 }
 
 /// Un testo: chiave del catalogo, o chiave con parametri (letterali o percorsi)
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Text {
     Key(String),
@@ -84,7 +84,7 @@ pub enum Variant {
     Danger,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tab {
     pub id: String,
@@ -92,21 +92,22 @@ pub struct Tab {
     pub child: Node,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Column {
-    pub header: Text,
+    #[serde(default)]
+    pub header: Option<Text>,
     pub cell: Node,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Search {
     pub query: String,
     pub fields: Vec<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Where {
     pub field: String,
@@ -115,14 +116,14 @@ pub struct Where {
     pub when: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Options {
     List(Vec<SelectOption>),
     Path(String),
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelectOption {
     pub value: Value,
@@ -130,7 +131,7 @@ pub struct SelectOption {
 }
 
 /// Un componente
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Node {
     Column {
@@ -213,7 +214,7 @@ pub enum Node {
     },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Call {
     pub method: String,
@@ -222,7 +223,7 @@ pub struct Call {
     pub body: Map<String, Value>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Confirm {
     pub title: Text,
@@ -231,7 +232,7 @@ pub struct Confirm {
 }
 
 /// Quello che fa un pulsante
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Action {
     Reload {
@@ -527,7 +528,9 @@ impl Check<'_> {
                 }
                 for (i, c) in columns.iter().enumerate() {
                     let a = format!("{at}.columns[{i}]");
-                    self.text(&a, &c.header, in_row);
+                    if let Some(h) = &c.header {
+                        self.text(&a, h, in_row);
+                    }
                     self.node(&format!("{a}.cell"), &c.cell, depth + 1, true);
                 }
                 if let Some(e) = empty {

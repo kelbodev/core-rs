@@ -20,21 +20,20 @@
         "search": { "query": "$state.search", "fields": ["port", "pid", "name", "command", "owner.label"] },
         "where": [{ "field": "own", "is": true, "when": "$state.mine" }],
         "count": "shown",
-        "empty": "none",
+        "empty": "noMatch",
         "columns": [
-          { "header": "col.port", "cell": { "type": "value", "value": "$row.port", "style": "mono" } },
-          { "header": "col.process", "cell": { "type": "value", "value": "$row.name", "missing": "core.none" } },
-          { "header": "col.pid", "cell": { "type": "value", "value": "$row.pid", "missing": "core.none" } },
-          { "header": "col.user", "cell": { "type": "value", "value": "$row.user", "missing": "core.none" } },
-          { "header": "col.startedBy", "cell": { "type": "value", "value": "$row.ownerText", "style": "badge" } },
+          { "header": "col.port", "cell": { "type": "value", "value": "$row.port", "style": "title" } },
+          { "header": "col.process", "cell": { "type": "value", "value": "$row.name" } },
+          { "header": "col.pid", "cell": { "type": "value", "value": "$row.pid" } },
+          { "header": "col.user", "cell": { "type": "value", "value": "$row.user" } },
+          { "header": "col.startedBy", "cell": { "type": "value", "value": "$row.owner.label", "style": "badge" } },
           { "header": "col.command", "cell": { "type": "value", "value": "$row.command", "style": "mono" } },
           {
-            "header": "col.actions",
             "cell": {
               "type": "button",
               "label": "stop",
               "variant": "ghost",
-              "visible": "$row.canStop",
+              "visible": "$row.own",
               "action": {
                 "call": { "method": "POST", "path": "/stop", "body": { "port": "$row.port", "pid": "$row.pid", "force": false } },
                 "confirm": { "title": { "key": "confirm.title", "params": { "port": "$row.port" } }, "text": { "key": "confirm.text", "params": { "name": "$row.name", "pid": "$row.pid", "port": "$row.port" } } }
