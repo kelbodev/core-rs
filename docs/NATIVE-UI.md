@@ -1,0 +1,71 @@
+# Native interface — described sections (draft)
+
+Status: **draft**, branch `feature/native-ui`. Nothing here is part of the extension contract yet; the contract stays Kelbo 2's `docs/EXTENSIONS.md` until this is decided. Direction in [ARCHITECTURE.md](ARCHITECTURE.md#native-interface-direction) and ROADMAP ("After 3.0.0").
+
+## Idea
+
+An extension's section is described, not programmed: `ui.json` is a tree of components (layout, toolbar, inputs, buttons, tables, texts) bound to the extension's routes and to a small local state. Kelbo draws the tree with native widgets. A part that needs a web engine (the terminal's xterm, the editor's CodeMirror, a diagram) is a `web` block in the tree: a webview of its own, placed by the native layout, loading a file the manifest declares. So the terminal gets native tabs, toolbar and settings around a web terminal.
+
+The logic stays in the backend. A described section has no JavaScript of its own: an action calls a route, and the route answers with data and, when the interface has to react (a toast, a confirmation that retries with other values, sources to reload), with a `ui` directive. An extension in Rust or JavaScript keeps its routes as they are; only what the page did in `view.js` moves into the answers.
+
+It is a contract next to the current one: `"frontend": { "ui": "ui.json" }` in the manifest instead of `html`/`js`/`css`. An extension that keeps its web section works as today, in Kelbo 3 and in Kelbo 2.
+
+## `ui.json`
+
+```json
+{
+  "version": 1,
+  "state": { "search": "", "mine": true },
+  "data": { "list": { "get": "/list", "reloadOn": ["show", "refresh"] } },
+  "root": { "type": "column", "children": [ ... ] }
+}
+```
+
+- `state`: values owned by the section (inputs and checkboxes are bound to them by name).
+- `data`: named sources, each a `GET` route of the extension (declared in `backend.routes`), loaded when the section is shown and reloaded on the listed triggers: `show`, `refresh` (the header's refresh), `language`, `event:<type>` (an event of the extension, `ctx.events.emit`).
+- `root`: the component tree.
+
+### Values
+
+Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. No expressions beyond paths: anything computed comes from the backend.
+
+### Components
+
+| `type` | Fields |
+|---|---|
+| `column`, `row` | `children`, `gap` (`small`, `medium`, `large`) |
+| `split` | `direction` (`horizontal`, `vertical`), `children` (2), `sizes` (fractions), `id` (to remember the sizes) |
+| `tabs` | `tabs: [{ id, label, child }]` |
+| `toolbar` | `children` |
+| `text` | `text`, `style` (`normal`, `muted`, `mono`, `title`, `badge`) |
+| `value` | `value` (a path, shown as it is), `style`, `missing` (text when the value is empty) |
+| `input` | `bind` (state name), `placeholder` |
+| `checkbox` | `bind`, `label` |
+| `select` | `bind`, `options: [{ value, label }]` or `options: "<path to a list>"` with `value` and `label` fields |
+| `button` | `label`, `icon`, `variant` (`ghost`, `primary`, `danger`), `action`, `visible` (path) |
+| `table` | `rows` (path to a list), `columns: [{ header, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to) |
+| `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
+
+A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
+
+### Actions
+
+```json
+{ "call": { "method": "POST", "path": "/stop", "body": { "port": "$row.port", "pid": "$row.pid", "force": false } },
+  "confirm": { "title": { "key": "confirm.title", "params": { "port": "$row.port" } }, "text": "confirm.text" } }
+```
+
+- `{ "reload": "<source>" }`: load a source again.
+- `{ "call": { method, path, body } }`: call a route of the extension (`POST`, `PUT`, `DELETE`); `confirm` asks first. An error answer becomes a toast with its message, as `ctx.api` does now.
+- A route answers what it answers now; an answer may add `"ui"`: `{ "toast": { "text", "kind" }, "reload": ["list"], "confirm": { "title", "text", "then": <action> } }`, so a follow-up question (stop with force, after a stop that did not free the port) is decided by the backend.
+
+## Validation
+
+Kelbo reads `ui.json` when the extension is loaded and refuses it with the reasons (the extension is shown as broken, like a manifest error): version, known component types and fields, `bind` names in `state`, `get` and `call` paths among `backend.routes` with that method, `web.src` among the declared files, text keys in the extension's Italian catalog, at most 64 levels and 2000 components. A described section never runs code from the extension in the interface.
+
+## Open points
+
+- The toolkit: native widgets and several webviews in one window on macOS, Windows and Linux (X11 and Wayland).
+- Themes for the native parts and the web blocks together; keyboard focus across them.
+- Lists that update one row at a time (events with data, not a reload).
+- What Kelbo 2 does with an extension that has only `ui.json` (today: it needs `html`/`js`; an extension may ship both).
