@@ -1,0 +1,17 @@
+# Prova (non fa parte di Kelbo): Slint con una webview wry figlia nello stesso layout.
+# Workspace a sé, fuori dalla CI di core-rs: docs/NATIVE-UI.md, "Toolkit".
+[package]
+name = "kelbo-native-spike"
+version = "0.0.0"
+license = "Apache-2.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+wry = "0.58"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"

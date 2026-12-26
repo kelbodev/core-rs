@@ -59,3 +59,4 @@ window = ["dep:kelbo-window"]
 
 [workspace]
 members = [".", "window", "ui-model"]
+exclude = ["native-spike"]
