@@ -849,8 +849,15 @@ impl Gen<'_> {
             }
             None => String::new(),
         };
+        // in riga, con figli che si allargano: le voci si dividono la larghezza
+        let grow = row && n.children.iter().any(|c| c.bool("stretch"));
+        let (align, item) = if grow {
+            ("stretch", "horizontal-stretch: 1; min-width: 0px;")
+        } else {
+            ("start", "")
+        };
         let lay = format!(
-            "{kind} {{ spacing: {spacing}; alignment: start;\n{empty}{pre}    for v{k}[i{k}] in {list}: VerticalLayout {{\n{body}{pre}    }}\n{pre}}}"
+            "{kind} {{ spacing: {spacing}; alignment: {align};\n{empty}{pre}    for v{k}[i{k}] in {list}: VerticalLayout {{ {item}\n{body}{pre}    }}\n{pre}}}"
         );
         if n.bool("scroll") {
             let id = self.id();

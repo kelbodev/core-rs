@@ -321,6 +321,7 @@ export component KCard inherits Rectangle {
 export component KLog inherits Rectangle {
     in property <string> text;
     in property <bool> follow;
+    property <bool> stick: true;
     min-height: 120px;
     vertical-stretch: 1;
     border-radius: Theme.radius;
@@ -334,8 +335,14 @@ export component KLog inherits Rectangle {
         width: parent.width - 20px;
         height: parent.height - 16px;
         viewport-height: max(self.height, body.preferred-height);
-        // in fondo quando arriva testo nuovo (con follow)
+        // in fondo quando arriva testo nuovo (con follow), finché non si sale a leggere
+        flicked => {
+            root.stick = self.viewport-y <= self.height - self.viewport-height + 24px;
+        }
         changed viewport-height => {
+            if (root.follow && root.stick) { self.viewport-y = min(0px, self.height - self.viewport-height); }
+        }
+        init => {
             if (root.follow) { self.viewport-y = min(0px, self.height - self.viewport-height); }
         }
         body := Text {
@@ -344,6 +351,9 @@ export component KLog inherits Rectangle {
             width: parent.width;
             height: max(self.preferred-height, fl.height);
             text: root.text;
+            changed text => {
+                if (root.follow && root.stick) { fl.viewport-y = min(0px, fl.height - fl.viewport-height); }
+            }
             color: Theme.text;
             font-size: Theme.font-size - 1px;
             font-family: Theme.mono;
