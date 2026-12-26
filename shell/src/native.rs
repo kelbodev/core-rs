@@ -224,6 +224,14 @@ impl Runtime {
 
     /// Una pagina di un blocco chiede qualcosa alla sezione: `{ ui }` come una risposta
     /// (messaggio, stato, dialoghi, sorgenti da ricaricare, domanda)
+    /// Una sezione descritta aperta da un'altra con dei parametri: vanno nello stato `open`
+    /// (un blocco web li riceve fra i suoi `params`, es. `"goto": "$state.open"`)
+    pub fn open_with(&mut self, code: &str, params: Value) {
+        if let Some(i) = self.index(code) {
+            self.web_reply(i, json!({ "ui": { "set": { "open": params } } }));
+        }
+    }
+
     pub fn web_reply(&mut self, idx: usize, body: Value) {
         if idx < self.sections.len() {
             self.answered(idx, 200, body);

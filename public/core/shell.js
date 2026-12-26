@@ -14,6 +14,10 @@ window.Shell = (() => {
     return m && !m[2].split('/').includes('..') ? { code: m[1], js: m[2] } : null;
   })();
   if (BLOCK) document.documentElement.classList.add('block');
+  // azioni della sezione arrivate prima che il modulo sia montato: tenute e date dopo
+  const earlyMessages = [];
+  let blockReady = false;
+  if (BLOCK) window.addEventListener('kelbo-message', e => { if (!blockReady) earlyMessages.push(e.detail); });
   // nella shell nativa: la webview si mostra sopra una sezione nativa finché un pannello è aperto
   if (EMBED) {
     document.addEventListener('DOMContentLoaded', () => {
@@ -86,7 +90,10 @@ window.Shell = (() => {
     const focus = params => { try { entry.module?.focus?.(params || {}, entry.ctx); } catch (e) { console.error(e); } };
     focus(window.kelbo?.params);
     window.addEventListener('kelbo-params', e => focus(e.detail));
-    window.addEventListener('kelbo-message', e => { try { entry.module?.message?.(e.detail, entry.ctx); } catch (err) { console.error(err); } });
+    const deliver = detail => { try { entry.module?.message?.(detail, entry.ctx); } catch (err) { console.error(err); } };
+    window.addEventListener('kelbo-message', e => { if (blockReady) deliver(e.detail); });
+    blockReady = true;
+    for (const m of earlyMessages.splice(0)) deliver(m);
   }
 
   function addEntry(meta) {
@@ -1246,6 +1253,10 @@ window.Shell = (() => {
   // Apertura da tab, pulsanti nell'header o altre estensioni; params (es. { project }) va a
   // focus(params, ctx) del modulo, se lo esporta, dopo il caricamento
   async function open(code, params) {
+    // dal blocco di una sezione nativa: la sezione la apre la finestra, con i parametri
+    if (BLOCK) { window.kelbo?.openSection?.(code, params && typeof params === 'object' ? params : undefined); return; }
+    // nella finestra i parametri servono anche a una sezione nativa (stato `open`)
+    if (EMBED && params && typeof params === 'object') { try { window.ipc?.postMessage(`kelbo-open\n${code}\n${JSON.stringify(params)}`); } catch { /* fuori dalla finestra */ } }
     if (!exts.has(code)) return;
     if (panelless(exts.get(code).meta)) return launch(exts.get(code), params);
     await activate(code);

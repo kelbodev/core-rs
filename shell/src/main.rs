@@ -107,7 +107,7 @@ struct Block {
 }
 
 /// Lo script che la pagina di un blocco trova prima dei suoi: le variabili del tema e `kelbo`
-/// (`params`, `reply(ui)` come la risposta di una rotta, `openSection(code)`); poi gli eventi
+/// (`params`, `reply(ui)` come la risposta di una rotta, `openSection(code, params?)`); poi gli eventi
 /// `kelbo-params` (parametri cambiati) e `kelbo-message` (azione `web` della sezione)
 fn block_script(css: &str, id: &str, params: &Value) -> String {
     let css = Value::String(css.to_string());
@@ -118,7 +118,7 @@ const add=()=>(document.head||document.documentElement).appendChild(st);\
 if(document.head)add();else document.addEventListener('DOMContentLoaded',add);\
 window.kelbo={{id:{id},params:{params},\
 reply(ui){{window.ipc.postMessage('kelbo-ui\\n'+JSON.stringify(ui))}},\
-openSection(code){{window.ipc.postMessage('kelbo-section\\n'+code)}}}};}})();"
+openSection(code,params){{window.ipc.postMessage('kelbo-section\\n'+code+(params?'\\n'+JSON.stringify(params):''))}}}};}})();"
     )
 }
 
@@ -664,6 +664,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(open) = req.body().strip_prefix("kelbo-modal\n") {
                         let _ = tx.lock().map(|t| t.send(format!("\u{1}{open}")));
                     }
+                    // un'estensione della pagina apre una sezione con dei parametri: `\u{3}code\njson`
+                    if let Some(open) = req.body().strip_prefix("kelbo-open\n") {
+                        let _ = tx.lock().map(|t| t.send(format!("\u{3}{open}")));
+                    }
                     if req.body().starts_with("kelbo-refresh\n") {
                         let _ = tx.lock().map(|t| t.send("\u{2}".to_string()));
                     }
@@ -704,6 +708,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // un pannello del core aperto nella pagina (`\u{1}1`) o chiuso (`\u{1}0`)
                 if let Some(open) = code.strip_prefix('\u{1}') {
                     modal = open == "1";
+                    continue;
+                }
+                // parametri per una sezione descritta (le altre li ricevono già dalla pagina)
+                if let Some(open) = code.strip_prefix('\u{3}') {
+                    if let Some((code, params)) = open.split_once('\n')
+                        && let Ok(params) = serde_json::from_str::<Value>(params)
+                    {
+                        native::with_rt(|rt| rt.open_with(code, params));
+                    }
                     continue;
                 }
                 if code == "\u{2}" {
@@ -760,8 +773,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             // le richieste delle pagine dei blocchi: `{ ui }` come una risposta, o una sezione
             while let Ok((idx, body)) = brx.try_recv() {
-                if let Some(code) = body.strip_prefix("kelbo-section\n") {
+                if let Some(open) = body.strip_prefix("kelbo-section\n") {
+                    // `code` o `code\njson`: la sezione, con i parametri per il suo focus
+                    let (code, params) = match open.split_once('\n') {
+                        Some((c, p)) => (c, serde_json::from_str::<Value>(p).ok()),
+                        None => (open, None),
+                    };
                     let _ = ui.set_property("active", SV::String(SharedString::from(code)));
+                    if let Some(params) = params {
+                        if native_codes.contains(&code.to_string()) {
+                            native::with_rt(|rt| rt.open_with(code, params));
+                        } else if let Some(w) = web.borrow().as_ref() {
+                            let _ = w.evaluate_script(&format!(
+                                "window.Shell && Shell.open({}, {params})",
+                                js(code)
+                            ));
+                        }
+                    }
                 } else if let Some(json) = body.strip_prefix("kelbo-ui\n")
                     && let Ok(v) = serde_json::from_str::<Value>(json)
                 {
