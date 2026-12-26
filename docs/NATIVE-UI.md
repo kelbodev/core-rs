@@ -71,6 +71,7 @@ Kelbo reads `ui.json` when the extension is loaded and refuses it with the reaso
 - Windows: it works (Fluent style, WebView2 in place).
 - macOS: waiting for a runner.
 - Wayland: wry child webviews are X11 only; under Wayland the window would run through XWayland, or the web blocks would need `build_gtk` in a GTK container, which Slint does not give.
+- Themes: Slint's own widgets only take a light or dark scheme (their palette can be read, not set, in Slint 1.19), so the trial draws its own components (button, field, checkbox, table) from a Slint `global Theme`. Kelbo fills it from the active theme's stylesheet: the `:root` block of `shell.css` for Kelbo Dark, a theme's variables over those for the others (only `#hex` and `rgb()/rgba()` values, as the contract allows). The web block gets the same variables as a stylesheet, so the terminal uses `--terminal-bg`, `--ansi-*` as it does today. Switching theme fills the global again and sends the new stylesheet to the webview: everything changes at once, nothing is reopened. Tried with Kelbo Dark, Kelbo Light and Kelbo Dim (`native-spike/themes/`, copies of the stylesheets of `theme-light` and `theme-dim`).
 - Memory (Linux, release, PSS): Slint alone with the software renderer about 45 MB; with WebKitGTK loaded in the same process about 80 MB, plus WebKit's own processes as today.
 
 
