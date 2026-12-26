@@ -306,6 +306,7 @@ export component KItem inherits Rectangle {
             if root.subtitle != "": Text { text: root.subtitle; color: Theme.muted; font-size: Theme.font-size - 2px; overflow: elide; }
         }
         if root.badge != "": Text { text: root.badge; color: Theme.muted; font-size: Theme.font-size - 2px; vertical-alignment: center; }
+        VerticalLayout { alignment: center; HorizontalLayout { alignment: end; spacing: 2px; @children } }
     }
 }
 

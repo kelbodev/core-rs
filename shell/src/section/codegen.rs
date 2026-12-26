@@ -850,8 +850,13 @@ impl Gen<'_> {
                     Some(a) => self.act(a, scope),
                     None => String::new(),
                 };
+                // `trailing`: componenti in fondo alla riga (pulsanti, un testo), sopra il clic della riga
+                let trailing = match n.node("trailing") {
+                    Some(t) => self.node(&t, scope, ind + 1),
+                    None => String::new(),
+                };
                 format!(
-                    "{pre}KItem {{ title: {title}; subtitle: {sub}; badge: {badge}; icon: {icon}; tint: {tint}; active: {active}; indent: {indent}; ext: {p}.ext; clicked => {{ {click} }} }}\n"
+                    "{pre}KItem {{ title: {title}; subtitle: {sub}; badge: {badge}; icon: {icon}; tint: {tint}; active: {active}; indent: {indent}; ext: {p}.ext; clicked => {{ {click} }}\n{trailing}{pre}}}\n"
                 )
             }
             "each" => self.each(n, scope, ind),
@@ -1357,6 +1362,9 @@ pub fn generate(
     for (name, ty) in &g.plan.binds {
         props.push_str(&format!("    in-out property <{ty}> st-{name};\n"));
     }
+    // una radice con `"padding": "none"` arriva ai bordi della sezione (un blocco web a tutta area)
+    let bleed = ui.root.str("padding") == Some("none");
+    let edge = if bleed { "0px" } else { "16px" };
     let body = match side {
         Some(side) => format!(
             "    HorizontalLayout {{
@@ -1367,14 +1375,20 @@ pub fn generate(
 {side}            }}
             Rectangle {{ x: parent.width - 1px; width: 1px; background: Theme.border; }}
         }}
-        VerticalLayout {{ padding: 16px; horizontal-stretch: 1;
+        VerticalLayout {{ padding: {edge}; horizontal-stretch: 1;
 {main}        }}
     }}
 "
         ),
         None => format!(
             "    VerticalLayout {{ padding: {};\n{main}    }}\n",
-            if widget { "10px" } else { "16px" }
+            if bleed {
+                "0px"
+            } else if widget {
+                "10px"
+            } else {
+                "16px"
+            }
         ),
     };
     let extra = g.props.clone();
@@ -1408,7 +1422,10 @@ mod tests {
     #[test]
     fn blocco_web() {
         let manifest = serde_json::json!({ "frontend": { "web": ["page.html", "vendor/"] }, "backend": { "routes": [] } });
-        let ui_json = serde_json::json!({ "version": 1, "state": { "who": "x" }, "root": { "type": "column", "children": [
+        // con una riga che ha pulsanti in fondo (`trailing`) e la radice senza margine
+        let ui_json = serde_json::json!({ "version": 1, "state": { "who": "x" }, "root": { "type": "column", "padding": "none", "children": [
+            { "type": "item", "title": "$state.who", "trailing": { "type": "row", "children": [
+                { "type": "button", "label": "$state.who", "action": { "set": { "who": "y" } } } ] } },
             { "type": "web", "id": "term", "src": "page.html", "params": { "who": "$state.who" } } ] } });
         let ctx = kelbo_ui_model::Context::from_manifest(&manifest, &serde_json::json!({}));
         let ui = kelbo_ui_model::from_value(&ui_json, &ctx).expect("ui valido");
@@ -1423,6 +1440,7 @@ mod tests {
             src.contains("S1.web-area(0, web0.absolute-position.x"),
             "{src}"
         );
+        assert!(src.contains("VerticalLayout { padding: 0px;"), "{src}");
         let full = format!(
             "{}\nexport global Icons {{}}\n{src}\nexport component T inherits Window {{ S1Section {{}} }}\n",
             crate::section::LIB

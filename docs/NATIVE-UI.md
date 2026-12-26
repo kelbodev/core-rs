@@ -34,7 +34,7 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 
 | `type` | Fields |
 |---|---|
-| `column`, `row` | `children`, `gap` (`small`, `medium`, `large`) |
+| `column`, `row` | `children`, `gap` (`small`, `medium`, `large`); the section's root with `"padding": "none"` reaches the edges of the section, with no margin (a `web` block over the whole area) |
 | `split` | `direction` (`horizontal`, `vertical`), `children` (2), `sizes` (fractions), `id` (to remember the sizes) |
 | `tabs` | `tabs: [{ id, label, child }]` |
 | `toolbar` | `children` |
@@ -80,6 +80,8 @@ Before its own scripts the page finds:
 
 - the theme's variables on `:root` (`--bg`, `--surface`, `--surface2`, `--border`, `--text`, `--muted`, `--accent`, `--terminal-bg`, `--ansi-*`…), the same ones the native parts use;
 - `window.kelbo`: `id` (the block's), `params` (as worked out from the state), `reply(ui)` (the section handles it as the `ui` of a route's answer: `toast`, `set`, `open`, `close`, `reload`, `confirm` with `then`), `openSection(code)`.
+
+A `src` ending in `.js` is a module instead of a page: the block loads Kelbo's own web shell (`/?embed=1&block=<code>/<src>`), which mounts it alone, full size, with the frontend `ctx` of the extensions (`ui`, `api`, `apiFor`, `core`, `vault`, `projects`, `t`…), as in a web section. The `.html` and `.css` with the same name are its markup and style if `frontend.web` lists them. After `mount(ctx)` the module's `focus(params, ctx)` gets the block's `params` (again at every change) and `message(detail, ctx)` the section's `web` actions. This is how a workspace too rich for the native components keeps all its features (the database editor, results and grid).
 
 Changed `params` reach the page as a `kelbo-params` event (`event.detail`), without reloading it; the action `{ "web": { "id": "<block>", "message": … } }` of the section as a `kelbo-message` event. The page calls the extension's routes itself (`fetch('/api/ext/<code>/…')`, same origin), and its streams (SSE) the same way.
 

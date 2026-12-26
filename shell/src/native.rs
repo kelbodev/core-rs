@@ -185,12 +185,21 @@ impl Runtime {
             .base
             .strip_suffix(&format!("/api/ext/{}", s.code))
             .unwrap_or(&s.base);
-        let mut url = format!(
-            "{server}/ext/{}/{}?lang={}",
-            s.code,
-            plan.src,
-            crate::section::encode(&s.lang)
-        );
+        // un modulo (`.js`) lo monta la shell web con il ctx delle estensioni; il resto è una pagina
+        let mut url = if plan.src.ends_with(".js") {
+            format!(
+                "{server}/?embed=1&block={}&lang={}",
+                crate::section::encode(&format!("{}/{}", s.code, plan.src)),
+                crate::section::encode(&s.lang)
+            )
+        } else {
+            format!(
+                "{server}/ext/{}/{}?lang={}",
+                s.code,
+                plan.src,
+                crate::section::encode(&s.lang)
+            )
+        };
         for (k, v) in params.as_object().into_iter().flatten() {
             let text = match v {
                 Value::String(t) => t.clone(),

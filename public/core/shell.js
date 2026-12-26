@@ -6,6 +6,14 @@ window.Shell = (() => {
   // sezioni; la sezione aperta da qui (ctx.open, un link) si dice alla finestra
   const EMBED = new URLSearchParams(location.search).has('embed');
   if (EMBED) document.documentElement.classList.add('embed');
+  // un blocco web di una sezione nativa (?block=<codice>/<modulo.js>): solo quel modulo, a tutta
+  // pagina, con il ctx di sempre; .html e .css con lo stesso nome se dichiarati in frontend.web
+  const BLOCK = (() => {
+    const v = new URLSearchParams(location.search).get('block') || '';
+    const m = /^([a-z0-9][a-z0-9-]{0,39})\/([A-Za-z0-9_./-]+\.js)$/.exec(v);
+    return m && !m[2].split('/').includes('..') ? { code: m[1], js: m[2] } : null;
+  })();
+  if (BLOCK) document.documentElement.classList.add('block');
   // nella shell nativa: la webview si mostra sopra una sezione nativa finché un pannello è aperto
   if (EMBED) {
     document.addEventListener('DOMContentLoaded', () => {
@@ -49,6 +57,7 @@ window.Shell = (() => {
     if (failure) { toast(t('core.extensions.unavailable', { error: failure.message }), 'error'); return; }
     extList = list;
 
+    if (BLOCK) return initBlock(list);
     for (const meta of list) {
       if (meta.state === 'disabled') { console.warn(`[ext:${meta.code}] disattivata: ${meta.error}`); continue; }
       if (usable(meta) && meta.frontend?.js) addEntry(meta);
@@ -61,6 +70,24 @@ window.Shell = (() => {
   }
 
   const usable = meta => meta.state === 'ok' || meta.state === 'warning';
+
+  // Il modulo di un blocco web: montato come una sezione, poi `focus(params, ctx)` con i
+  // parametri della sezione nativa (window.kelbo.params e l'evento kelbo-params) e
+  // `message(detail, ctx)` per l'azione `web` della sezione
+  async function initBlock(list) {
+    const meta = list.find(m => m.code === BLOCK.code);
+    const web = meta?.frontend?.web || [];
+    if (!meta || !usable(meta) || !web.includes(BLOCK.js)) return;
+    const sibling = ext => { const f = BLOCK.js.replace(/\.js$/, ext); return web.includes(f) ? f : null; };
+    const entry = addEntry({ ...meta, position: 'tab', frontend: { js: BLOCK.js, html: sibling('.html'), css: sibling('.css'), sidebar: null } });
+    entry.tab?.remove();
+    await activate(meta.code);
+    try { await entry.loading; } catch { return; }
+    const focus = params => { try { entry.module?.focus?.(params || {}, entry.ctx); } catch (e) { console.error(e); } };
+    focus(window.kelbo?.params);
+    window.addEventListener('kelbo-params', e => focus(e.detail));
+    window.addEventListener('kelbo-message', e => { try { entry.module?.message?.(e.detail, entry.ctx); } catch (err) { console.error(err); } });
+  }
 
   function addEntry(meta) {
     const entry = { meta, panel: createPanel(meta), sidebar: createSidebar(meta), tab: null, module: null, ctx: null, loading: null, css: null };
@@ -1320,6 +1347,7 @@ window.Shell = (() => {
   // Avvio: estensioni, poi la prima sezione
   (async () => {
     await init();
+    if (BLOCK) return;
     const first = firstSection();
     if (first) activate(first);
     else document.querySelector('main.main').innerHTML =
