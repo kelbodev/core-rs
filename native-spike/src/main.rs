@@ -439,21 +439,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         position: dpi::LogicalPosition::new(ui.get_web_x() as f64, ui.get_web_y() as f64).into(),
         size: dpi::LogicalSize::new(ui.get_web_w() as f64, ui.get_web_h() as f64).into(),
     };
-    {
+    // La webview si crea appena la finestra nativa esiste (su macOS non subito dopo l'avvio: prima
+    // Slint non ha ancora l'handle di winit), come figlia della finestra Slint
+    let create = {
         let (weak, holder, themes, current) = (
             ui.as_weak(),
             holder.clone(),
             themes.clone(),
             current.clone(),
         );
-        Timer::single_shot(Duration::from_millis(50), move || {
-            let ui = weak.unwrap();
-            if std::env::var_os("KELBO_SPIKE_NO_WEB").is_some() {
+        let mut done = std::env::var_os("KELBO_SPIKE_NO_WEB").is_some();
+        move || {
+            if done {
                 return;
             }
+            let ui = weak.unwrap();
+            let handle = ui.window().window_handle();
+            if wry::raw_window_handle::HasWindowHandle::window_handle(&handle).is_err() {
+                return;
+            }
+            done = true;
             let t = &themes[*current.borrow()];
             let html = TERMINAL.replace("__THEME__", &theme::web_css(&t.tokens));
-            let handle = ui.window().window_handle();
             match WebViewBuilder::new()
                 .with_html(html)
                 .with_bounds(bounds(&ui))
@@ -462,13 +469,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(w) => *holder.borrow_mut() = Some(w),
                 Err(e) => eprintln!("webview: {e}"),
             }
-        });
-    }
+        }
+    };
     let follow = Timer::default();
     {
         let (weak, holder) = (ui.as_weak(), holder.clone());
         let mut last = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let mut create = create;
         follow.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            create();
             #[cfg(target_os = "linux")]
             while gtk::is_initialized() && gtk::events_pending() {
                 gtk::main_iteration_do(false);
