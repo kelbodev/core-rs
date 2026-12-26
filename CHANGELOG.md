@@ -22,6 +22,9 @@ Every section of the built-in and installable extensions is native, except the d
 - Built-in extensions from extensions-rs at `c814d2c`: every section native (dashboard, env, tunnels, npm, git, mock-server, http-client), db-client with a native sidebar and its workspace in a web block.
 
 ### Fixed
+- Native sections: a `select` of `fields` not touched yet shows its `default` (or the empty choice) instead of nothing, as in the Angular CLI's generate form.
+- Native sections: the table columns of buttons (a button, or a row of buttons only) are aligned to the right, header included; a column's `align` (`start`, `center`, `end`) sets it by hand.
+- Native sections: an `icon` is centered vertically next to the text of its row or table cell, and an `item`'s subtitle wraps instead of being cut (a long path in a sidebar).
 - Native shell: the "copied" message of the `copy` action showed its key, `core.copied`, which was missing from the core's catalogs.
 - Native shell: a `{` in a text of the catalog (a placeholder like `{"a": 1}`) no longer breaks the generated interface: it was written as `\{`, which in Slint opens an expression.
 

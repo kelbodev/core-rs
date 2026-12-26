@@ -606,7 +606,10 @@ impl Gen<'_> {
                 let img = self.icon_value(n.get("icon"), scope);
                 let tint = self.tone(n.get("tone"), scope);
                 let size = n.get("size").and_then(Value::as_f64).unwrap_or(16.0);
-                format!("{pre}KIcon {{ source: {img}; tint: {tint}; size: {size}px; }}\n")
+                // centrata in verticale, come il testo accanto (una cella di tabella, una riga)
+                format!(
+                    "{pre}VerticalLayout {{ alignment: center; KIcon {{ source: {img}; tint: {tint}; size: {size}px; }} }}\n"
+                )
             }
             "badge" => {
                 let t = self.text_field(n, "text", scope);
@@ -1118,8 +1121,31 @@ impl Gen<'_> {
         };
         let mut head = String::new();
         let mut cells = String::new();
+        // le colonne dei pulsanti (una cella che è un pulsante, o una riga di soli pulsanti)
+        // stanno a destra, come l'ultima colonna delle tabelle web; `align` lo decide a mano
+        let align = |c: &Value| {
+            let buttons = |n: &Value| n["type"] == "button";
+            let cell = &c["cell"];
+            let auto = if buttons(cell)
+                || (cell["type"] == "row"
+                    && cell["children"]
+                        .as_array()
+                        .is_some_and(|ch| !ch.is_empty() && ch.iter().all(buttons)))
+            {
+                "end"
+            } else {
+                "start"
+            };
+            match c["align"].as_str() {
+                Some("center") => "center",
+                Some("end") => "end",
+                Some("start") => "start",
+                _ => auto,
+            }
+        };
         for (ci, c) in cols.iter().enumerate() {
             let w = width(c);
+            let al = align(c);
             let cell =
                 kelbo_ui_model::build(&c["cell"], &format!("{}.columns[{ci}].cell", n.at)).ok();
             if let Some(each) = c["each"].as_str() {
@@ -1152,14 +1178,14 @@ impl Gen<'_> {
                 );
                 let clist = self.slot(k, Expr::Items(ck));
                 let body = cell.map(|c| self.node(&c, ck, ind + 7)).unwrap_or_default();
-                cells.push_str(&format!("{pre}                        for v{ck}[i{ck}] in {clist}: HorizontalLayout {{ {w}\n{body}{pre}                        }}\n"));
+                cells.push_str(&format!("{pre}                        for v{ck}[i{ck}] in {clist}: HorizontalLayout {{ {w} alignment: {al};\n{body}{pre}                        }}\n"));
             } else {
                 let h = self.header(c, scope, ind + 5);
                 head.push_str(&format!(
-                    "{pre}                HorizontalLayout {{ {w}\n{h}{pre}                }}\n"
+                    "{pre}                HorizontalLayout {{ {w} alignment: {al};\n{h}{pre}                }}\n"
                 ));
                 let body = cell.map(|c| self.node(&c, k, ind + 7)).unwrap_or_default();
-                cells.push_str(&format!("{pre}                        HorizontalLayout {{ {w} alignment: start;\n{body}{pre}                        }}\n"));
+                cells.push_str(&format!("{pre}                        HorizontalLayout {{ {w} alignment: {al};\n{body}{pre}                        }}\n"));
             }
         }
         let (active, click) = {

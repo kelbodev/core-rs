@@ -291,10 +291,12 @@ export component KItem inherits Rectangle {
     in property <float> indent;
     callback clicked();
     min-height: root.subtitle == "" ? 30px : 42px;
+    // il margine sopra e sotto quando il sottotitolo va su più righe
+    preferred-height: max(self.min-height, lay.preferred-height + 12px);
     background: root.active ? root.ext.with-alpha(0.12) : touch.has-hover ? Theme.surface2 : transparent;
     Rectangle { x: 0; width: 2px; background: root.active ? root.ext : transparent; }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    HorizontalLayout {
+    lay := HorizontalLayout {
         padding-left: 12px + root.indent * 14px;
         padding-right: 10px;
         spacing: 8px;
@@ -303,7 +305,8 @@ export component KItem inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Text { text: root.title; color: root.active ? root.ext : Theme.text; font-size: Theme.font-size; overflow: elide; }
-            if root.subtitle != "": Text { text: root.subtitle; color: Theme.muted; font-size: Theme.font-size - 2px; overflow: elide; }
+            // va a capo: un percorso o una descrizione lunga si legge tutta
+            if root.subtitle != "": Text { text: root.subtitle; color: Theme.muted; font-size: Theme.font-size - 2px; wrap: word-wrap; }
         }
         if root.badge != "": Text { text: root.badge; color: Theme.muted; font-size: Theme.font-size - 2px; vertical-alignment: center; }
         VerticalLayout { alignment: center; HorizontalLayout { alignment: end; spacing: 2px; @children } }

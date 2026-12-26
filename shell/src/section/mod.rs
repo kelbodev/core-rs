@@ -407,10 +407,20 @@ impl Section {
             Expr::FieldCurrent(bind) => {
                 let f = vars.get("field").cloned().unwrap_or(Value::Null);
                 let key = raw(&f["key"]);
-                let cur = self.state.get(bind).map(|o| o[key.as_str()].clone());
+                let cur = self
+                    .state
+                    .get(bind)
+                    .map(|o| o[key.as_str()].clone())
+                    .unwrap_or(Value::Null);
+                // un campo non ancora toccato mostra il suo `default`, o la scelta vuota
+                let cur = match cur {
+                    Value::Null if !f["default"].is_null() => f["default"].clone(),
+                    Value::Null => json!(""),
+                    v => v,
+                };
                 let label = Section::field_options(&f)
                     .into_iter()
-                    .find(|(v, _)| loose_eq(v, cur.as_ref().unwrap_or(&Value::Null)))
+                    .find(|(v, _)| loose_eq(v, &cur))
                     .map(|(_, l)| l)
                     .unwrap_or_default();
                 SV::String(label.into())
