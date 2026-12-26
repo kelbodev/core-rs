@@ -4,9 +4,14 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.7] - 2026-12-26
+
+The window remembers its geometry, and two fixes from the first test on a real Mac.
+
 - The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
 - An extension installed from Kelbo 2's official repository (kelbo-extensions, copied from `~/.kelbo` or installed before 3.0.0-alpha.6) looks for updates in Kelbo 3's, in `installable/<code>` of extensions-rs, which has every extension of Kelbo 2: the editor at 2.17.0 is offered 3.0.0 (before, it kept looking at Kelbo 2's tags, found nothing newer and the catalog offered neither install nor update). Also for `kelbo ext update` and the check from the command line.
 - macOS window: `alert`, `confirm` and `prompt` of the page show a dialog again. WKWebView shows them only when the program handles them, and wry does not: `confirm()` answered "no" at once, so Remove, Restore and every confirmation of the extensions did nothing. The buttons use the page's language (`core.action.confirm`, `core.action.cancel`, `core.action.close`), sent by the page to the window when the language is set.
+- Built-in extensions from extensions-rs at `0a1dbe7` (no change to them since 3.0.0-alpha.5).
 
 ## [3.0.0-alpha.6] - 2026-12-25
 
