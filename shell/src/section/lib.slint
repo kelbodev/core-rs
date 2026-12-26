@@ -334,7 +334,10 @@ export component KLog inherits Rectangle {
         width: parent.width - 20px;
         height: parent.height - 16px;
         viewport-height: max(self.height, body.preferred-height);
-        viewport-y: root.follow ? min(0px, self.height - body.preferred-height) : self.viewport-y;
+        // in fondo quando arriva testo nuovo (con follow)
+        changed viewport-height => {
+            if (root.follow) { self.viewport-y = min(0px, self.height - self.viewport-height); }
+        }
         body := Text {
             width: parent.width;
             text: root.text;
@@ -342,6 +345,7 @@ export component KLog inherits Rectangle {
             font-size: Theme.font-size - 1px;
             font-family: Theme.mono;
             wrap: word-wrap;
+            vertical-alignment: top;
         }
     }
 }

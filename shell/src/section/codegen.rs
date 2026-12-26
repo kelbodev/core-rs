@@ -26,6 +26,15 @@ pub enum Expr {
     Labels(usize),
     /// l'etichetta della scelta attuale di una select
     Current(usize),
+    /// `#rrggbb` dai dati: se lo è, e il colore
+    IsColor(Value),
+    Color(Value),
+    /// il valore di un campo di `fields` (oggetto dello stato, chiave della riga) come testo
+    FieldValue(String),
+    /// le etichette delle scelte di un campo di `fields`
+    FieldOptions,
+    /// l'etichetta della scelta attuale di un campo di `fields`
+    FieldCurrent(String),
 }
 
 pub struct Slot {
@@ -36,12 +45,18 @@ pub struct Slot {
 impl Slot {
     fn ty(&self, prefix: &str) -> String {
         match self.expr {
-            Expr::Text(_) | Expr::Show(..) | Expr::Raw(_) | Expr::Current(_) => "string".into(),
-            Expr::Bool(_) => "bool".into(),
+            Expr::Text(_)
+            | Expr::Show(..)
+            | Expr::Raw(_)
+            | Expr::Current(_)
+            | Expr::FieldValue(_)
+            | Expr::FieldCurrent(_) => "string".into(),
+            Expr::Bool(_) | Expr::IsColor(_) => "bool".into(),
+            Expr::Color(_) => "color".into(),
             Expr::Num(_) => "float".into(),
             Expr::Icon(_) => "image".into(),
             Expr::Items(k) => format!("[{prefix}R{k}]"),
-            Expr::Labels(_) => "[string]".into(),
+            Expr::Labels(_) | Expr::FieldOptions => "[string]".into(),
         }
     }
 }
@@ -79,6 +94,8 @@ pub struct Plan {
     /// le azioni dei pulsanti dei dialoghi
     pub dialogs: Vec<String>,
     pub widgets: Option<WidgetsPlan>,
+    /// i nodi `fields`: (oggetto dello stato, scope della lista dei campi)
+    pub fields: Vec<(String, usize)>,
 }
 
 pub type Resolve<'a> = &'a dyn Fn(&str) -> String;
@@ -291,12 +308,19 @@ impl Gen<'_> {
     }
 
     fn tone(&mut self, v: Option<&Value>, scope: usize) -> String {
-        let t = match v {
-            Some(Value::String(s)) if !s.starts_with('$') => lit(s),
-            Some(v) => self.slot(scope, Expr::Raw(v.clone())),
-            None => lit("muted"),
-        };
-        format!("Theme.tone({t}, {}.ext)", self.p)
+        match v {
+            Some(Value::String(s)) if !s.starts_with('$') => {
+                format!("Theme.tone({}, {}.ext)", lit(s), self.p)
+            }
+            // dai dati: un tono, o un colore #rrggbb (il colore di un gruppo)
+            Some(v) => {
+                let name = self.slot(scope, Expr::Raw(v.clone()));
+                let is = self.slot(scope, Expr::IsColor(v.clone()));
+                let c = self.slot(scope, Expr::Color(v.clone()));
+                format!("({is} ? {c} : Theme.tone({name}, {}.ext))", self.p)
+            }
+            None => format!("Theme.tone(\"muted\", {}.ext)", self.p),
+        }
     }
 
     fn bind(&mut self, name: &str, ty: &'static str) -> String {
@@ -378,6 +402,13 @@ impl Gen<'_> {
                     } else {
                         Some("start")
                     }
+                } else if n
+                    .children
+                    .iter()
+                    .any(|c| c.kind == "spacer" || c.bool("stretch"))
+                {
+                    // con `start` Slint non allarga i figli: lo spazio va a spacer e stretch
+                    None
                 } else {
                     Some("start")
                 };
@@ -764,6 +795,7 @@ impl Gen<'_> {
                 )
             }
             "widgets" => self.widgets(n, scope, ind),
+            "fields" => self.fields(n, scope, ind),
             _ => format!(
                 "{pre}Text {{ text: {}; color: Theme.danger; }}\n",
                 lit(&n.kind)
@@ -827,6 +859,36 @@ impl Gen<'_> {
         } else {
             format!("{pre}{lay}\n")
         }
+    }
+
+    /// Campi decisi dai dati: per ogni descrizione un'etichetta e un campo (testo o scelta) che
+    /// scrive nell'oggetto `bind` dello stato
+    fn fields(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let p = self.p.clone();
+        let bind = n.str("bind").unwrap_or("").to_string();
+        let k = self.list_scope(n, scope, n.str("items").unwrap_or(""), "field");
+        let list = self.slot(scope, Expr::Items(k));
+        let j = self.plan.fields.len();
+        self.plan.fields.push((bind.clone(), k));
+        let label = self.slot(k, Expr::Raw(json!("$field.label")));
+        let kind = self.slot(k, Expr::Raw(json!("$field.type")));
+        let hint = self.slot(k, Expr::Raw(json!("$field.hint")));
+        let ph = self.slot(k, Expr::Raw(json!("$field.placeholder")));
+        let val = self.slot(k, Expr::FieldValue(bind.clone()));
+        let opts = self.slot(k, Expr::FieldOptions);
+        let cur = self.slot(k, Expr::FieldCurrent(bind));
+        let path = self.path_expr(k);
+        format!(
+            "{pre}VerticalLayout {{ spacing: 10px; alignment: start;
+{pre}    for v{k}[i{k}] in {list}: VerticalLayout {{ spacing: 4px;
+{pre}        Text {{ text: {label}; color: Theme.muted; font-size: Theme.font-size - 1px; }}
+{pre}        if {kind} == \"select\": KSelect {{ options: {opts}; current: {cur}; picked(i) => {{ {p}.fpick({j}, {path}, i); }} }}
+{pre}        if {kind} != \"select\": KInput {{ text: {val}; placeholder: {ph}; password: {kind} == \"password\"; mono: true; edited => {{ {p}.fedit({j}, {path}, self.text); }} }}
+{pre}        if {hint} != \"\": Text {{ text: {hint}; color: Theme.muted; font-size: Theme.font-size - 1px; wrap: word-wrap; }}
+{pre}    }}
+{pre}}}\n"
+        )
     }
 
     /// La griglia dei widget: ogni widget ospitato in un riquadro che il runtime posiziona
@@ -1184,6 +1246,8 @@ export global {prefix} {{
     in property <string> dialog;
     callback act(int, string);
     callback pick(int, int);
+    callback fedit(int, string, string);
+    callback fpick(int, string, int);
     callback changed();
     callback close-dialog();
 }}

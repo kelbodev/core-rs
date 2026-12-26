@@ -4,7 +4,7 @@
 
 use crate::icons::Sprite;
 use crate::section::codegen::{self, Hosted};
-use crate::section::{Section, resolve};
+use crate::section::{FieldInput, Section, resolve};
 use kelbo_ui_model::{Action, Call, Confirm, Context};
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -187,6 +187,30 @@ impl Runtime {
                     let (k, i) = (*k as usize, *i as usize);
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         with_rt(|rt| rt.pick(idx, k, i));
+                    });
+                }
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "fedit", move |args| {
+                if let [SV::Number(j), SV::String(path), SV::String(text)] = args {
+                    let (j, path, text) = (*j as usize, path.to_string(), text.to_string());
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        with_rt(|rt| {
+                            rt.sections[idx].field_input(j, &path, FieldInput::Text(text));
+                        });
+                    });
+                }
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "fpick", move |args| {
+                if let [SV::Number(j), SV::String(path), SV::Number(i)] = args {
+                    let (j, path, i) = (*j as usize, path.to_string(), *i as usize);
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        with_rt(|rt| {
+                            rt.sections[idx].field_input(j, &path, FieldInput::Pick(i));
+                            rt.refresh(idx);
+                            rt.sync(idx, None);
+                        });
                     });
                 }
                 SV::Void

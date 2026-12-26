@@ -216,3 +216,30 @@ fn liste_annidate_dialoghi_e_parametri() {
     );
     assert_eq!(all.len(), 3, "{all:#?}");
 }
+
+#[test]
+fn campi_dai_dati_e_testo_di_un_errore() {
+    let manifest = json!({ "backend": { "routes": [
+        { "method": "GET", "path": "/fields", "handler": "fields" }
+    ] } });
+    let mut catalog = serde_json::Map::new();
+    catalog.insert("none".into(), json!("—"));
+    let ctx = Context::from_manifest(&manifest, &serde_json::Value::Object(catalog));
+    let ui = |root: serde_json::Value| {
+        json!({ "version": 1, "state": { "values": {} }, "data": { "f": { "get": "/fields" } }, "root": root })
+            .to_string()
+    };
+    let ok = ui(json!({ "type": "column", "children": [
+        { "type": "fields", "items": "$data.f.fields", "bind": "values" },
+        { "type": "text", "text": { "error": "$data.f.error" } }
+    ] }));
+    load(&ok, &ctx).unwrap_or_else(|p| panic!("{p:#?}"));
+    // il valore va in un oggetto dello stato dichiarato, e l'errore è un percorso
+    let bad = ui(json!({ "type": "column", "children": [
+        { "type": "fields", "items": "$data.f.fields", "bind": "nope" },
+        { "type": "text", "text": { "error": "literal" } }
+    ] }));
+    let problems = format!("{:?}", load(&bad, &ctx).unwrap_err());
+    assert!(problems.contains("nope"), "{problems}");
+    assert!(problems.contains("text"), "{problems}");
+}

@@ -62,6 +62,9 @@ pub enum Text {
         key: String,
         params: Map<String, Value>,
     },
+    /// `{ "error": "$path" }`: un errore delle API (`{ code, params, error }`) con il messaggio
+    /// del catalogo (`errors.<nome>`), o il testo che porta
+    Error(String),
 }
 
 impl Text {
@@ -69,6 +72,10 @@ impl Text {
         match v {
             Value::String(s) if s.starts_with('$') => Some(Text::Path(s.clone())),
             Value::String(s) => Some(Text::Key(s.clone())),
+            Value::Object(m) if m.contains_key("error") => {
+                let p = m["error"].as_str()?;
+                (m.len() == 1 && p.starts_with('$')).then(|| Text::Error(p.to_string()))
+            }
             Value::Object(m) => {
                 let key = m.get("key")?.as_str()?.to_string();
                 if m.keys().any(|k| k != "key" && k != "params") {
@@ -657,6 +664,10 @@ pub const SCHEMA: &[(&str, bool, Fields)] = &[
             ("empty", F::Text),
         ],
     ),
+    // campi decisi dai dati (il form di un provider): `items` sono le descrizioni
+    // ({ key, label, type: text|number|password|select, options: [{ value, label }], placeholder,
+    // hint, dependsOn }), i valori stanno nell'oggetto dello stato `bind` (per chiave)
+    ("fields", false, &[("items", F::List), ("bind", F::Bind)]),
     (
         "web",
         false,
@@ -1086,7 +1097,7 @@ impl Check<'_> {
 
     fn text(&mut self, at: &str, t: &Text, vars: &[String]) {
         match t {
-            Text::Path(p) => self.path(at, p, vars),
+            Text::Path(p) | Text::Error(p) => self.path(at, p, vars),
             Text::Key(k) | Text::WithParams { key: k, .. } => {
                 if !k.starts_with("core.") && !self.ctx.keys.contains(k) {
                     self.bad(at, format!("text {k:?} is not in the catalog"));
@@ -1291,7 +1302,7 @@ impl Check<'_> {
                 None => self.bad(at, "an object"),
             },
             F::Bind => match v.as_str() {
-                Some(b) if kind == "each" || kind == "table" => {
+                Some(b) if matches!(kind, "each" | "table" | "fields") => {
                     // count: un nome dello stato, scritto dalla lista
                     if !self.ui.state.contains_key(b) {
                         self.bad(at, format!("{b:?} is not in state"));

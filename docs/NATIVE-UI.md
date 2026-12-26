@@ -27,7 +27,7 @@ The logic stays in the backend. A described section has no JavaScript of its own
 
 ### Values
 
-Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. No expressions beyond paths and two operators for conditions, `{ "$eq": [a, b] }` and `{ "$not": x }` (a text for one platform, `"visible": { "$eq": ["$data.list.platform", "win32"] }`): anything else computed comes from the backend.
+Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. `{ "error": "$data.x.error" }` is the message of an API error (`{ code, params, error }`): `errors.<name>` of the extension's catalog with the params, or the error's text. A `tone` taken from the data can also be a `#rrggbb` color (a group's color). No expressions beyond paths and two operators for conditions, `{ "$eq": [a, b] }` and `{ "$not": x }` (a text for one platform, `"visible": { "$eq": ["$data.list.platform", "win32"] }`): anything else computed comes from the backend.
 
 ### Components
 
@@ -44,6 +44,7 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `select` | `bind`, `options: [{ value, label }]` or `options: "<path to a list>"` with `value` and `label` fields |
 | `button` | `label`, `icon`, `variant` (`ghost`, `primary`, `danger`), `action`, `visible` (path) |
 | `table` | `rows` (path to a list), `columns: [{ header?, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to) |
+| `fields` | `items` (path to a list of field descriptions from the backend: `{ key, label, type: text\|number\|password\|select, options: [{ value, label }], placeholder, hint, dependsOn }`), `bind` (a state object: each field writes its value under its `key`; choosing a value empties the fields whose `dependsOn` names it). For forms decided by data, as a tunnel transport's settings |
 | `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
 
 A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.

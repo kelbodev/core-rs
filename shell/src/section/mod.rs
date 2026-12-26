@@ -234,6 +234,7 @@ impl Section {
         match t {
             Text::Key(k) => resolve(&self.catalog, k, &Map::new()),
             Text::Path(p) => raw(&self.eval(&json!(p), vars)),
+            Text::Error(p) => self.error_text(&self.eval(&json!(p), vars)),
             Text::WithParams { key, params } => {
                 let params = params
                     .iter()
@@ -242,6 +243,46 @@ impl Section {
                 resolve(&self.catalog, key, &params)
             }
         }
+    }
+
+    /// Il messaggio di un errore delle API: `errors.<nome>` del catalogo con i parametri (il
+    /// nome è il codice senza l'estensione, `env.file_changed` → `file_changed`), o il suo testo
+    pub fn error_text(&self, e: &Value) -> String {
+        match e {
+            Value::String(s) => s.clone(),
+            Value::Object(o) => {
+                let name = o
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .map(|c| c.split_once('.').map_or(c, |(_, n)| n));
+                let params = o
+                    .get("params")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                match name.map(|n| format!("errors.{n}")) {
+                    Some(k) if self.catalog.contains_key(&k) => resolve(&self.catalog, &k, &params),
+                    _ => raw(o.get("error").unwrap_or(&Value::Null)),
+                }
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Le scelte del campo di `fields` della riga: (valore, etichetta)
+    pub fn field_options(field: &Value) -> Vec<(Value, String)> {
+        field["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|o| {
+                let label = match &o["label"] {
+                    Value::Null => raw(&o["value"]),
+                    l => raw(l),
+                };
+                (o["value"].clone(), label)
+            })
+            .collect()
     }
 
     pub fn t(&self, key: &str) -> String {
@@ -323,6 +364,35 @@ impl Section {
                 SV::String(label.into())
             }
             Expr::Items(k) => self.list(*k, vars, path, icons),
+            Expr::IsColor(v) => SV::Bool(hex_color(&raw(&self.eval(v, vars))).is_some()),
+            Expr::Color(v) => SV::Brush(slint::Brush::SolidColor(
+                hex_color(&raw(&self.eval(v, vars))).unwrap_or_default(),
+            )),
+            Expr::FieldValue(bind) => {
+                let key = raw(vars.get("field").map(|f| &f["key"]).unwrap_or(&Value::Null));
+                let v = self.state.get(bind).map(|o| o[key.as_str()].clone());
+                SV::String(raw(&v.unwrap_or(Value::Null)).into())
+            }
+            Expr::FieldOptions => {
+                let f = vars.get("field").cloned().unwrap_or(Value::Null);
+                model(
+                    Section::field_options(&f)
+                        .into_iter()
+                        .map(|(_, l)| SV::String(l.into()))
+                        .collect(),
+                )
+            }
+            Expr::FieldCurrent(bind) => {
+                let f = vars.get("field").cloned().unwrap_or(Value::Null);
+                let key = raw(&f["key"]);
+                let cur = self.state.get(bind).map(|o| o[key.as_str()].clone());
+                let label = Section::field_options(&f)
+                    .into_iter()
+                    .find(|(v, _)| loose_eq(v, cur.as_ref().unwrap_or(&Value::Null)))
+                    .map(|(_, l)| l)
+                    .unwrap_or_default();
+                SV::String(label.into())
+            }
         }
     }
 
@@ -522,6 +592,58 @@ impl Section {
         out
     }
 
+    /// Un campo di `fields` cambiato (`j`: il nodo, `path`: la riga): il valore nell'oggetto dello
+    /// stato; con una scelta, i campi che dipendono da lui si svuotano. `true` se è una scelta
+    pub fn field_input(&mut self, j: usize, path: &str, value: FieldInput) -> bool {
+        let Some((bind, scope)) = self.plan.fields.get(j).cloned() else {
+            return false;
+        };
+        let Some(field) = self.vars[scope]
+            .get(path)
+            .and_then(|v| v.get("field"))
+            .cloned()
+        else {
+            return false;
+        };
+        let key = raw(&field["key"]);
+        let mut obj = match self.state.get(&bind) {
+            Some(Value::Object(o)) => o.clone(),
+            _ => Map::new(),
+        };
+        let picked = matches!(value, FieldInput::Pick(_));
+        let v = match value {
+            FieldInput::Text(t) if field["type"] == "number" => t
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(serde_json::Number::from_f64)
+                .map_or(Value::Null, Value::Number),
+            FieldInput::Text(t) => Value::String(t),
+            FieldInput::Pick(i) => Section::field_options(&field)
+                .get(i)
+                .map(|(v, _)| v.clone())
+                .unwrap_or(Value::Null),
+        };
+        if v.is_null() || v == "" {
+            obj.shift_remove(&key);
+        } else {
+            obj.insert(key.clone(), v);
+        }
+        if picked {
+            // namespace → risorsa → porta: i campi che dipendono da questo si rileggono
+            for f in self.vars[scope].values().filter_map(|x| x.get("field")) {
+                let depends = f["dependsOn"]
+                    .as_array()
+                    .is_some_and(|d| d.iter().any(|x| x == key.as_str()));
+                if depends {
+                    obj.shift_remove(&raw(&f["key"]));
+                }
+            }
+        }
+        self.state.insert(bind, Value::Object(obj));
+        picked
+    }
+
     /// I valori di `set` (valutati con le variabili della riga) nello stato
     pub fn set(&mut self, m: &Map<String, Value>, vars: &Map<String, Value>) {
         for (k, v) in m {
@@ -620,4 +742,20 @@ fn loose_eq(a: &Value, b: &Value) -> bool {
         }
         _ => a == b,
     }
+}
+
+/// Quello che arriva da un campo di `fields`
+pub enum FieldInput {
+    Text(String),
+    Pick(usize),
+}
+
+/// `#rrggbb` come colore
+pub fn hex_color(s: &str) -> Option<slint::Color> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(h, 16).ok()?;
+    Some(slint::Color::from_rgb_u8((n >> 16) as u8, (n >> 8) as u8, n as u8))
 }
