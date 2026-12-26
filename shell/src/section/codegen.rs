@@ -139,7 +139,6 @@ pub fn lit(s: &str) -> String {
             '\\' => o.push_str("\\\\"),
             '"' => o.push_str("\\\""),
             '\n' => o.push_str("\\n"),
-            '{' => o.push_str("\\{"),
             c if (c as u32) < 0x20 => {}
             c => o.push(c),
         }
@@ -522,7 +521,10 @@ impl Gen<'_> {
                 // un colore dai dati (#rrggbb o un tono): bordo e sfondo tinti, come un foglietto
                 let (tint, fill) = if let Some(c) = n.get("color").cloned() {
                     let c = self.tone(Some(&c), scope);
-                    (format!("{c}.with-alpha(0.7)"), format!("Theme.surface.mix({c}, 0.78)"))
+                    (
+                        format!("{c}.with-alpha(0.7)"),
+                        format!("Theme.surface.mix({c}, 0.78)"),
+                    )
                 } else {
                     let t = match n.str("tone") {
                         Some(t) => format!("Theme.tone({}, {p}.ext).with-alpha(0.6)", lit(t)),
@@ -912,7 +914,10 @@ impl Gen<'_> {
         // a capo: le voci vanno nella riga successiva quando non ci stanno (allineate a sinistra)
         let wrap = n.str("direction") == Some("wrap");
         let (kind, align) = if wrap {
-            ("FlexboxLayout", "start; flex-wrap: wrap; cross-axis-alignment: stretch")
+            (
+                "FlexboxLayout",
+                "start; flex-wrap: wrap; cross-axis-alignment: stretch",
+            )
         } else {
             (kind, align)
         };
@@ -1370,4 +1375,16 @@ component {prefix}Section inherits Rectangle {{
 "
     );
     (src, g.plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lit;
+
+    #[test]
+    fn graffe_nei_testi_letterali() {
+        // in Slint "\{" apre un'espressione: una { del testo resta com'è
+        assert_eq!(lit("{\"a\": 1}"), "\"{\\\"a\\\": 1}\"");
+        assert_eq!(lit("a\\b\nc"), "\"a\\\\b\\nc\"");
+    }
 }

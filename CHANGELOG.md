@@ -10,6 +10,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - Native sections: `fields` has a `checkbox` type (`true`/`false` once touched, the field's `default` shown until then), for forms decided by data with yes/no options (Angular CLI's generators).
 - The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
 
+### Fixed
+- Native shell: a `{` in a text of the catalog (a placeholder like `{"a": 1}`) no longer breaks the generated interface: it was written as `\{`, which in Slint opens an expression.
+
 ## [3.0.0-alpha.6] - 2026-12-25
 
 Kelbo 3 gets a folder and an extension catalog of its own, separate from Kelbo 2's.
