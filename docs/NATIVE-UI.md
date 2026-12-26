@@ -59,7 +59,7 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 
 - `{ "reload": "<source>" }`: load a source again.
 - `{ "call": { method, path, body } }`: call a route of the extension (`POST`, `PUT`, `DELETE`); `confirm` asks first. An error answer becomes a toast with its message, as `ctx.api` does now.
-- A route answers what it answers now; an answer may add `"ui"`: `{ "toast": { "text", "kind" }, "reload": ["list"], "confirm": { "title", "text", "then": <action> } }`, so a follow-up question (stop with force, after a stop that did not free the port) is decided by the backend.
+- What the interface shows after a call is decided by the extension's backend: the answer of the route may carry `"ui"`, `{ "toast": { "text", "detail", "kind" }, "reload": ["list"], "confirm": { … }, "then": { method, path, body } }`. Texts are keys of the extension's catalog with their values already filled (`{ "key": "stopped.signal", "params": { "port": "18081" } }`), drawn in the user's language; `confirm` is the same as in `ui.json` and `then` the call it makes when confirmed (a route of the extension, checked like `ui.json`). Without `ui` every source is reloaded. Ports answers `/stop` with the toast for the port freed, or, when the port is still in use, the question to force it.
 
 ## Validation
 
@@ -83,11 +83,9 @@ Kelbo reads `ui.json` when the extension is loaded and refuses it with the reaso
 
 Tried on the Ports section (`ui-model/tests/ports.ui.json`) against a real Kelbo 3 with the extension installed: the list of ports, search, "only my processes", the count with its plural, Refresh, and Stop with the same dialog as the JavaScript (command, the hint on SIGTERM and SIGKILL for the platform, Cancel / Force close / Stop); both stops freed the port and the list reloaded. The generated source is about 280 lines for this section.
 
-Gaps found against the JavaScript page, to settle in the contract:
+What the JavaScript page did after a stop now comes from the backend of Ports (`ui` in the answer of `/stop`): the toast for the port freed, with "forced" after a forced stop, and, for a process that ignores SIGTERM, the question to force it, whose answer makes the forced call; tried with a Node process that ignores SIGTERM. Stop is shown only where the list says `canStop` (a process of the user that is not Kelbo).
 
-- The toast after a stop ("port 18081 freed", from `stopped.<via>`) and the second question when the port is still in use (`stillListening`, then a forced stop) need the backend: either the route adds `ui` to its answer, or an action gets a `done` text with values from the answer (`$result.via`). Today `/stop` of Ports answers only data.
-- Stop is shown on Kelbo's own row too: the page hid it for `owner.type === "kelbo"`. A field from the backend (`canStop`) is simpler than a third operator.
-- The confirmation lines are drawn from models, so a new kind of line (a list, a link) is a change to `lib.slint`, not to the generator.
+Still to settle: the confirmation lines are drawn from models, so a new kind of line (a list, a link) is a change to `lib.slint`, not to the generator.
 
 ## Open points
 

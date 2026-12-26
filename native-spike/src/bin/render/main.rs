@@ -12,7 +12,7 @@ mod codegen;
 mod theme;
 
 use codegen::{Cell, Plan};
-use kelbo_ui_model::{Action, Context, Text, Ui, Variant, load};
+use kelbo_ui_model::{Action, Context, Reply, Text, ToastKind, Ui, Variant, load};
 use serde_json::{Map, Value, json};
 use slint::{Brush, Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use slint_interpreter::{ComponentInstance, Struct, Value as SV};
@@ -26,6 +26,7 @@ const CORE_EN: &str = include_str!("../../../../public/core/i18n/en.json");
 struct App {
     ui: ComponentInstance,
     model: Ui,
+    ctx: Context,
     plan: Plan,
     catalog: Map<String, Value>,
     /// http://127.0.0.1:<porta>/api/ext/<codice>
@@ -421,18 +422,42 @@ impl App {
             self.toast(msg, true);
             return;
         }
-        let directive = body.get("ui").cloned().unwrap_or(Value::Null);
-        if let Some(t) = directive.get("toast") {
-            let text = t["text"].as_str().unwrap_or_default().to_string();
-            self.toast(text, t["kind"] == "error");
-        }
-        let reload: Vec<String> = match directive.get("reload") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect(),
-            _ => self.model.data.keys().cloned().collect(),
+        // cosa mostrare dopo lo decide il backend (`ui`), controllato come ui.json; una risposta
+        // che non si legge si dice nel toast, e si ricarica tutto
+        let reply = match body.get("ui") {
+            None | Some(Value::Null) => Reply::default(),
+            Some(v) => match Reply::read(v, &self.model, &self.ctx) {
+                Ok(r) => r,
+                Err(problems) => {
+                    let what: Vec<String> = problems
+                        .iter()
+                        .map(|p| format!("{}: {}", p.at, p.what))
+                        .collect();
+                    eprintln!("ui della risposta: {}", what.join("; "));
+                    self.toast(what.join("; "), true);
+                    Reply::default()
+                }
+            },
         };
+        if let Some(t) = &reply.toast {
+            let mut text = self.text(&t.text, None);
+            if let Some(d) = &t.detail {
+                text = format!("{text} · {}", self.text(d, None));
+            }
+            self.toast(text, t.kind == Some(ToastKind::Error));
+        }
+        if let (Some(q), Some(then)) = (reply.confirm, reply.then) {
+            self.run(
+                Action::Call {
+                    call: Box::new(then),
+                    confirm: Some(Box::new(q)),
+                },
+                None,
+            );
+        }
+        let reload = reply
+            .reload
+            .unwrap_or_else(|| self.model.data.keys().cloned().collect());
         for s in reload {
             self.fetch(s);
         }
@@ -618,6 +643,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         *a.borrow_mut() = Some(App {
             ui: handle,
             model,
+            ctx,
             plan,
             catalog,
             base,
@@ -673,13 +699,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         );
     }
-    let confirmer = Timer::default();
-    // --confirm <secondi>[@<pulsante>]: preme un pulsante del dialogo (predefinito l'ultimo)
-    if let Some(spec) = arg("--confirm") {
-        let (secs, button) = spec.split_once('@').unwrap_or((&spec, ""));
+    // --confirm <secondi>[@<pulsante>][,…]: preme un pulsante del dialogo (predefinito l'ultimo)
+    let mut confirmers = vec![];
+    for spec in arg("--confirm")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+    {
+        let (secs, button) = spec.split_once('@').unwrap_or((spec, ""));
         let secs: u64 = secs.parse().unwrap_or(0);
         let button: Option<i32> = button.parse().ok();
-        confirmer.start(
+        let t = Timer::default();
+        t.start(
             TimerMode::SingleShot,
             Duration::from_secs(secs),
             move || {
@@ -698,6 +729,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
             },
         );
+        confirmers.push(t);
     }
     ui.run()?;
     APP.with(|a| a.borrow_mut().take());

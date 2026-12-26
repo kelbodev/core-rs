@@ -245,6 +245,90 @@ pub struct Confirm {
     pub alternatives: Vec<Alternative>,
 }
 
+/// `ui` nella risposta di una rotta: cosa mostra l'interfaccia dopo la chiamata, deciso dal
+/// backend dell'estensione. I valori sono già quelli finali (niente percorsi `$…`)
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reply {
+    #[serde(default)]
+    pub toast: Option<Toast>,
+    /// sorgenti da ricaricare; senza, tutte
+    #[serde(default)]
+    pub reload: Option<Vec<String>>,
+    /// un'altra domanda; se confermata, `then`
+    #[serde(default)]
+    pub confirm: Option<Confirm>,
+    #[serde(default)]
+    pub then: Option<Call>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Toast {
+    pub text: Text,
+    /// aggiunto dopo il testo, con " · "
+    #[serde(default)]
+    pub detail: Option<Text>,
+    #[serde(default)]
+    pub kind: Option<ToastKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToastKind {
+    Info,
+    Success,
+    Error,
+}
+
+impl Reply {
+    /// Da `ui` di una risposta, controllato come ui.json: le sorgenti esistono, `then` è una rotta
+    /// dell'estensione con il suo metodo e c'è solo con `confirm`, i testi sono nel catalogo
+    pub fn read(v: &Value, ui: &Ui, ctx: &Context) -> Result<Reply, Vec<Problem>> {
+        let r: Reply = serde_json::from_value(v.clone()).map_err(|e| {
+            vec![Problem {
+                at: "ui".into(),
+                what: e.to_string(),
+            }]
+        })?;
+        let mut c = Check {
+            ui,
+            ctx,
+            problems: vec![],
+            nodes: 0,
+            ids: HashSet::new(),
+        };
+        if let Some(t) = &r.toast {
+            c.text("ui.toast", &t.text, false);
+            if let Some(d) = &t.detail {
+                c.text("ui.toast", d, false);
+            }
+        }
+        for s in r.reload.iter().flatten() {
+            if !ui.data.contains_key(s) {
+                c.bad("ui.reload", format!("{s:?} is not a data source"));
+            }
+        }
+        match (&r.confirm, &r.then) {
+            (Some(q), Some(call)) => c.action(
+                "ui.confirm",
+                &Action::Call {
+                    call: Box::new(call.clone()),
+                    confirm: Some(Box::new(q.clone())),
+                },
+                false,
+            ),
+            (None, None) => {}
+            _ => c.bad("ui.confirm", "confirm and then go together"),
+        }
+        if c.problems.is_empty() {
+            Ok(r)
+        } else {
+            Err(c.problems)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Note {

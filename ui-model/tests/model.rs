@@ -136,3 +136,28 @@ fn operatori_dei_valori() {
     .unwrap_err();
     assert!(e[0].what.contains("operator"), "{e:?}");
 }
+
+#[test]
+fn risposta_con_ui() {
+    use kelbo_ui_model::Reply;
+    let ui = load(PORTS, &ctx()).unwrap();
+    let ok = json!({
+        "reload": ["list"],
+        "confirm": { "title": { "key": "confirm.title", "params": { "port": "8080" } }, "ok": "forceStop", "variant": "danger" },
+        "then": { "method": "POST", "path": "/stop", "body": { "port": 8080, "pid": 1, "force": true } }
+    });
+    assert!(Reply::read(&ok, &ui, &ctx()).is_ok());
+    let mut bad = ok.clone();
+    bad["then"]["path"] = json!("/kill");
+    let e = Reply::read(&bad, &ui, &ctx()).unwrap_err();
+    assert!(e[0].what.contains("POST /kill is not a route"), "{e:?}");
+    let e = Reply::read(&json!({ "then": ok["then"] }), &ui, &ctx()).unwrap_err();
+    assert!(e[0].what.contains("go together"), "{e:?}");
+    let e = Reply::read(
+        &json!({ "toast": { "text": "nope" }, "reload": ["x"] }),
+        &ui,
+        &ctx(),
+    )
+    .unwrap_err();
+    assert_eq!(e.len(), 2, "{e:?}");
+}

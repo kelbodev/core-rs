@@ -33,7 +33,7 @@
               "type": "button",
               "label": "stop",
               "variant": "ghost",
-              "visible": "$row.own",
+              "visible": "$row.canStop",
               "action": {
                 "call": { "method": "POST", "path": "/stop", "body": { "port": "$row.port", "pid": "$row.pid", "force": false } },
                 "confirm": {
