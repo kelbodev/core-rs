@@ -594,7 +594,7 @@ impl Gen<'_> {
             "dot" => {
                 let tint = self.tone(n.get("tone"), scope);
                 format!(
-                    "{pre}Rectangle {{ width: 8px; height: 8px; border-radius: 4px; background: {tint}; }}\n"
+                    "{pre}VerticalLayout {{ alignment: center; Rectangle {{ width: 8px; height: 8px; border-radius: 4px; background: {tint}; }} }}\n"
                 )
             }
             "input" => {

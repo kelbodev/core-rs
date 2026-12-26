@@ -435,6 +435,11 @@ impl Runtime {
                                 // i dati possono cambiare i parametri di altre sorgenti
                                 rt.sync(idx, None);
                             }
+                            // un'altra estensione che non c'è: la sorgente resta vuota, senza avvisi
+                            _ if s.ui.data.get(&name).is_some_and(|d| d.from.is_some()) => {
+                                s.data.remove(&name);
+                                rt.refresh(idx);
+                            }
                             Ok((st, v)) => rt.error(st, &v),
                             Err(e) => rt.toast(e, true),
                         }

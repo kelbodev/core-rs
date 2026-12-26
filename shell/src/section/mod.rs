@@ -528,7 +528,16 @@ impl Section {
         {
             return None;
         }
-        self.url(&s.get, &s.params, &s.query, &vars)
+        let url = self.url(&s.get, &s.params, &s.query, &vars)?;
+        match &s.from {
+            // la rotta di un'altra estensione: /api/ext/<questa> → /api/ext/<quella>
+            Some(code) => {
+                let root = self.base.rsplit_once("/api/ext/")?.0;
+                let own = &url[self.base.len()..];
+                Some(format!("{root}/api/ext/{code}{own}"))
+            }
+            None => Some(url),
+        }
     }
 
     pub fn url(

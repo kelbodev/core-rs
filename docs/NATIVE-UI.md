@@ -23,6 +23,7 @@ The logic stays in the backend. A described section has no JavaScript of its own
 
 - `state`: values owned by the section (inputs and checkboxes are bound to them by name).
 - `data`: named sources, each a `GET` route of the extension (declared in `backend.routes`), loaded when the section is shown and reloaded on the listed triggers: `show`, `refresh` (the header's refresh), `language`, `event:<type>` (an event of the extension, `ctx.events.emit`).
+- A source with `"from": "<code>"` reads a route of another extension (as `ctx.apiFor(code)` in Kelbo 2): when that extension is missing or off the source stays empty, with no message. Its routes are not checked against this manifest.
 - `root`: the component tree.
 
 ### Values

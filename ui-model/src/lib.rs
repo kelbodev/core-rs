@@ -35,6 +35,9 @@ pub struct Source {
     pub reload_on: Vec<String>,
     /// la sorgente si carica solo quando questo valore è vero (altrimenti è vuota)
     pub when: Option<Value>,
+    /// la rotta è di un'altra estensione (`ctx.apiFor(code)` di Kelbo 2): se non c'è o è spenta
+    /// la sorgente resta vuota
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -851,7 +854,9 @@ pub fn from_value(v: &Value, ctx: &Context) -> Result<Ui, Vec<Problem>> {
         let obj = |k: &str| s[k].as_object().cloned().unwrap_or_default();
         if let Some(k) = s.as_object().and_then(|o| {
             o.keys()
-                .find(|k| !["get", "params", "query", "reloadOn", "when"].contains(&k.as_str()))
+                .find(|k| {
+                    !["get", "params", "query", "reloadOn", "when", "from"].contains(&k.as_str())
+                })
                 .cloned()
         }) {
             problems.push(Problem {
@@ -880,6 +885,7 @@ pub fn from_value(v: &Value, ctx: &Context) -> Result<Ui, Vec<Problem>> {
                     .map(str::to_string)
                     .collect(),
                 when: s.get("when").cloned(),
+                from: s["from"].as_str().map(str::to_string),
             },
         );
     }
@@ -990,7 +996,24 @@ pub fn validate(ui: &Ui, ctx: &Context) -> Vec<Problem> {
     for (name, s) in &ui.data {
         let at = format!("data.{name}");
         c.name(&at, name);
-        c.route(&at, "GET", &s.get, &s.params, &[]);
+        match &s.from {
+            // le rotte di un'altra estensione non sono nel manifest: solo i parametri del percorso
+            Some(code) => {
+                let ok = !code.is_empty()
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                if !ok {
+                    c.bad(&at, format!("from: {code:?} is not an extension code"));
+                }
+                for p in route_params(&s.get) {
+                    if !s.params.contains_key(p) {
+                        c.bad(&at, format!("params: \":{p}\" of the path has no value"));
+                    }
+                }
+            }
+            None => c.route(&at, "GET", &s.get, &s.params, &[]),
+        }
         for v in s.params.values().chain(s.query.values()) {
             c.value(&at, v, &[]);
         }
