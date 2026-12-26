@@ -4,6 +4,10 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.8] - 2026-12-26
+
+Every section of the built-in and installable extensions is native, except the database diagram and Swagger, which stay web; the database, editor and terminal workspaces are web blocks inside native sections.
+
 - Native sections: `web` blocks work. Each is a child webview of the window, placed over the rectangle the native layout gives it (the section reports it every 100 ms while the block is shown; a block hidden by `visible`, another tab or another section stops reporting and its webview is hidden, then shown again as it was). The page is the extension's file named by `src` (`/ext/<code>/<src>?lang=…&<params>`), with `params` worked out from the section's state. Before its own scripts the page finds the theme's variables (`--bg`, `--surface`, `--text`, `--terminal-bg`, `--ansi-*`…) and `window.kelbo`: `params`, `reply(ui)` (handled as the `ui` of a route's answer: message, state, dialogs, sources to reload, question) and `openSection(code)`; changed `params` arrive as a `kelbo-params` event without reloading the page, and the section's `{ "web": { "id", "message" } }` action as a `kelbo-message` event. While a dialog or a question of the section is open, its web blocks are hidden (a native overlay cannot be drawn over a child window); a toast can still end up under a block.
 - Native sections: an `item` draws its `trailing` components (buttons, a text) at the end of the row, over the row's click; a section root with `"padding": "none"` reaches the edges of the section.
 - Native sections: a `web` block whose `src` is a `.js` module is mounted by Kelbo's web shell alone, full size, with the extensions' frontend `ctx` (`/?embed=1&block=<code>/<src>`); its `.html` and `.css` with the same name are used when `frontend.web` lists them. The module's `focus(params, ctx)` receives the block's params and `message(detail, ctx)` the section's `web` actions. Actions sent before the module is mounted are delivered right after it; `ctx.open(code, params)` in a module opens that section of the window.
@@ -13,10 +17,19 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 - Native sections: `swatch` (a color sample from the data, with a text inside, selectable and clickable) and `slider` (a number of the state, with a plain, hue or two-color track), for the color picker.
 - Native sections: a `card` can take its `color` from the data (`#rrggbb` or a tone: tinted border and background, Notes' sticky notes); `each` with `direction: "wrap"` really wraps (Slint's `FlexboxLayout`), aligned to the left, the items of a line as tall as the tallest, instead of a single row that overflowed; a `progress` in a row takes the free width and is centered vertically with the text beside it.
 - Native sections: `fields` has a `checkbox` type (`true`/`false` once touched, the field's `default` shown until then), for forms decided by data with yes/no options (Angular CLI's generators).
-- The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
+- Built-in extensions from extensions-rs at `98fa81b`: every section native (dashboard, env, tunnels, npm, git, mock-server, http-client), db-client with a native sidebar and its workspace in a web block.
 
 ### Fixed
 - Native shell: a `{` in a text of the catalog (a placeholder like `{"a": 1}`) no longer breaks the generated interface: it was written as `\{`, which in Slint opens an expression.
+
+## [3.0.0-alpha.7] - 2026-12-26
+
+The window remembers its geometry, and two fixes from the first test on a real Mac.
+
+- The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
+- An extension installed from Kelbo 2's official repository (kelbo-extensions, copied from `~/.kelbo` or installed before 3.0.0-alpha.6) looks for updates in Kelbo 3's, in `installable/<code>` of extensions-rs, which has every extension of Kelbo 2: the editor at 2.17.0 is offered 3.0.0 (before, it kept looking at Kelbo 2's tags, found nothing newer and the catalog offered neither install nor update). Also for `kelbo ext update` and the check from the command line.
+- macOS window: `alert`, `confirm` and `prompt` of the page show a dialog again. WKWebView shows them only when the program handles them, and wry does not: `confirm()` answered "no" at once, so Remove, Restore and every confirmation of the extensions did nothing. The buttons use the page's language (`core.action.confirm`, `core.action.cancel`, `core.action.close`), sent by the page to the window when the language is set.
+- Built-in extensions from extensions-rs at `0a1dbe7` (no change to them since 3.0.0-alpha.5).
 
 ## [3.0.0-alpha.6] - 2026-12-25
 

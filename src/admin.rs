@@ -512,10 +512,7 @@ async fn update(State(s): S, Path(code): Path<String>, JsonBody(b): JsonBody) ->
                 param("code", json!(code)),
             ));
         };
-        let src = Source::saved(
-            &crate::js::string(lock.get("repo")),
-            lock.get("path").and_then(Value::as_str),
-        );
+        let src = crate::install::update_source(&code, &lock);
         let tag = b
             .get("tag")
             .filter(|v| crate::js::truthy(Some(v)))

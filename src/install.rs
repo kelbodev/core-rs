@@ -58,6 +58,33 @@ fn path_ok(p: &str) -> bool {
         })
 }
 
+/// Repository delle estensioni installabili di Kelbo 3 (`installable/<codice>`)
+pub const OFFICIAL_REPO: &str = "https://github.com/kelbodev/extensions-rs.git";
+
+/// Il repository ufficiale delle estensioni di Kelbo 2 (anche con il nome di prima)?
+pub fn is_kelbo2_official(url: &str) -> bool {
+    let u = renamed_repo(url).to_ascii_lowercase();
+    let u = u.trim_end_matches('/');
+    let u = u.strip_suffix(".git").unwrap_or(u);
+    [
+        "https://github.com/kelbodev/kelbo-extensions",
+        "git@github.com:kelbodev/kelbo-extensions",
+        "ssh://git@github.com/kelbodev/kelbo-extensions",
+    ]
+    .contains(&u)
+}
+
+/// Da dove si aggiorna un'estensione installata: dal suo repository, ma un'estensione del
+/// repository ufficiale di Kelbo 2 (copiata da ~/.kelbo alla prima partenza) si aggiorna da
+/// quello di Kelbo 3, che ha tutte le estensioni di Kelbo 2 nella stessa cartella con il codice
+pub fn update_source(code: &str, lock: &Value) -> Source {
+    let repo = crate::js::string(lock.get("repo"));
+    if is_kelbo2_official(&repo) && code_ok(code) {
+        return Source::saved(OFFICIAL_REPO, Some(&format!("installable/{code}")));
+    }
+    Source::saved(&repo, lock.get("path").and_then(Value::as_str))
+}
+
 /// Repository ufficiale prima del passaggio a Kelbo: negli indirizzi salvati (lock file, elenco
 /// delle installate) diventa kelbodev/kelbo-extensions
 pub fn renamed_repo(url: &str) -> String {
@@ -965,10 +992,7 @@ impl Installer {
             if only.is_some_and(|o| !o.contains(&code)) {
                 continue;
             }
-            let src = Source::saved(
-                &crate::js::string(e.get("repo")),
-                e.get("path").and_then(Value::as_str),
-            );
+            let src = update_source(&code, &e);
             let current = e.get("version").cloned().unwrap_or(Value::Null);
             let r: Result<Value, ApiError> = (|| {
                 if !crate::js::truthy(e.get("tag")) {
@@ -1368,6 +1392,32 @@ mod tests {
             renamed_repo("https://github.com/other/x"),
             "https://github.com/other/x"
         );
+        // le estensioni copiate da Kelbo 2 si aggiornano dal repository di Kelbo 3
+        for repo in [
+            "https://github.com/kelbodev/kelbo-extensions.git",
+            "https://github.com/codo82/devdock-extensions",
+            "git@github.com:kelbodev/kelbo-extensions.git",
+        ] {
+            let s = update_source("editor", &json!({ "repo": repo, "path": "editor" }));
+            assert_eq!(
+                (s.repo.as_str(), s.path.as_deref()),
+                (OFFICIAL_REPO, Some("installable/editor")),
+                "{repo}"
+            );
+        }
+        let s = update_source(
+            "mine",
+            &json!({ "repo": "https://github.com/other/x", "path": "a" }),
+        );
+        assert_eq!(
+            (s.repo.as_str(), s.path.as_deref()),
+            ("https://github.com/other/x", Some("a"))
+        );
+        let s = update_source(
+            "../x",
+            &json!({ "repo": "https://github.com/kelbodev/kelbo-extensions" }),
+        );
+        assert_eq!(s.repo, "https://github.com/kelbodev/kelbo-extensions");
         assert_eq!(
             catalog_urls(Some(&json!([KELBO2_OFFICIAL_CATALOGS[1], "http://x"]))),
             vec![OFFICIAL_CATALOG, "http://x"]

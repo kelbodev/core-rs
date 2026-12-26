@@ -223,10 +223,7 @@ impl Api for Offline {
             .get(code)
             .cloned()
             .ok_or_else(|| format!("{code} non è un'estensione installata"))?;
-        let src = Source::saved(
-            &crate::js::string(lock.get("repo")),
-            lock.get("path").and_then(Value::as_str),
-        );
+        let src = crate::install::update_source(code, &lock);
         self.api(
             self.installer
                 .preview(&self.errors, src, tag, Some(code), &self.known(), &[]),
