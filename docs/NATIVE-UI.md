@@ -27,7 +27,7 @@ It is a contract next to the current one: `"frontend": { "ui": "ui.json" }` in t
 
 ### Values
 
-Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. No expressions beyond paths: anything computed comes from the backend.
+Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. No expressions beyond paths and two operators for conditions, `{ "$eq": [a, b] }` and `{ "$not": x }` (a text for one platform, `"visible": { "$eq": ["$data.list.platform", "win32"] }`): anything else computed comes from the backend.
 
 ### Components
 
@@ -55,6 +55,8 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
   "confirm": { "title": { "key": "confirm.title", "params": { "port": "$row.port" } }, "text": "confirm.text" } }
 ```
 
+`confirm` describes the whole question: `title`, `text`, `code` (a value shown in monospace, a command or a path), `notes` (secondary lines, each with its own `visible`), `ok` and `variant` (the button that confirms, `core.action.confirm` and primary by default) and up to three `alternatives`, `{ label, variant, body }`: other buttons that make the same call with their `body` fields added (`{ "label": "forceStop", "variant": "danger", "body": { "force": true } }`).
+
 - `{ "reload": "<source>" }`: load a source again.
 - `{ "call": { method, path, body } }`: call a route of the extension (`POST`, `PUT`, `DELETE`); `confirm` asks first. An error answer becomes a toast with its message, as `ctx.api` does now.
 - A route answers what it answers now; an answer may add `"ui"`: `{ "toast": { "text", "kind" }, "reload": ["list"], "confirm": { "title", "text", "then": <action> } }`, so a follow-up question (stop with force, after a stop that did not free the port) is decided by the backend.
@@ -74,6 +76,20 @@ Kelbo reads `ui.json` when the extension is loaded and refuses it with the reaso
 - Themes: Slint's own widgets only take a light or dark scheme (their palette can be read, not set, in Slint 1.19), so the trial draws its own components (button, field, checkbox, table) from a Slint `global Theme`. Kelbo fills it from the active theme's stylesheet: the `:root` block of `shell.css` for Kelbo Dark, a theme's variables over those for the others (only `#hex` and `rgb()/rgba()` values, as the contract allows). The web block gets the same variables as a stylesheet, so the terminal uses `--terminal-bg`, `--ansi-*` as it does today. Switching theme fills the global again and sends the new stylesheet to the webview: everything changes at once, nothing is reopened. Tried with Kelbo Dark, Kelbo Light and Kelbo Dim (`native-spike/themes/`, copies of the stylesheets of `theme-light` and `theme-dim`).
 - Memory (Linux, release, PSS): Slint alone with the software renderer about 45 MB; with WebKitGTK loaded in the same process about 80 MB, plus WebKit's own processes as today.
 
+
+## Renderer: `ui.json` drawn by Slint
+
+`native-spike/src/bin/render/` reads a `ui.json`, validates it with `kelbo-ui-model` against the extension's manifest and Italian catalog, generates Slint source for the section (`codegen.rs`, from the components of `lib.slint` drawn with the theme) and compiles it at run time with `slint-interpreter`. State, search, filters, counts, texts with plurals, confirmations and calls stay in Rust (`main.rs`); requests go to Kelbo's routes in threads and their results come back on Slint's loop.
+
+Tried on the Ports section (`ui-model/tests/ports.ui.json`) against a real Kelbo 3 with the extension installed: the list of ports, search, "only my processes", the count with its plural, Refresh, and Stop with the same dialog as the JavaScript (command, the hint on SIGTERM and SIGKILL for the platform, Cancel / Force close / Stop); both stops freed the port and the list reloaded. The generated source is about 280 lines for this section.
+
+Gaps found against the JavaScript page, to settle in the contract:
+
+- The toast after a stop ("port 18081 freed", from `stopped.<via>`) and the second question when the port is still in use (`stillListening`, then a forced stop) need the backend: either the route adds `ui` to its answer, or an action gets a `done` text with values from the answer (`$result.via`). Today `/stop` of Ports answers only data.
+- Stop is shown on Kelbo's own row too: the page hid it for `owner.type === "kelbo"`. A field from the backend (`canStop`) is simpler than a third operator.
+- The confirmation lines are drawn from models, so a new kind of line (a list, a link) is a change to `lib.slint`, not to the generator.
+
+## Open points
 
 - The toolkit: native widgets and several webviews in one window on macOS, Windows and Linux (X11 and Wayland).
 - Themes for the native parts and the web blocks together; keyboard focus across them.

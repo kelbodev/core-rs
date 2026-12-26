@@ -83,7 +83,7 @@ fn text_style(s: Option<TextStyle>) -> &'static str {
     }
 }
 
-fn variant(v: Option<Variant>) -> &'static str {
+pub fn variant(v: Option<Variant>) -> &'static str {
     match v {
         Some(Variant::Primary) => "primary",
         Some(Variant::Danger) => "danger",
@@ -411,10 +411,10 @@ pub fn generate(ui: &Ui, title: &str, t: Resolve) -> (String, Plan) {
     callback changed();
     in property <bool> confirm-open;
     in property <string> confirm-title;
-    in property <string> confirm-text;
-    in property <string> confirm-ok;
+    in property <[CLine]> confirm-lines;
+    in property <[CButton]> confirm-buttons;
     in property <string> confirm-cancel;
-    callback confirm-answer(bool);
+    callback confirm-answer(int);
     in property <string> toast;
     in property <bool> toast-error;
     VerticalLayout {{
@@ -422,10 +422,10 @@ pub fn generate(ui: &Ui, title: &str, t: Resolve) -> (String, Plan) {
 {body}    }}
     if root.confirm-open: KConfirm {{
         title: root.confirm-title;
-        text: root.confirm-text;
-        ok: root.confirm-ok;
+        lines: root.confirm-lines;
+        buttons: root.confirm-buttons;
         cancel: root.confirm-cancel;
-        answer(yes) => {{ root.confirm-answer(yes); }}
+        answer(i) => {{ root.confirm-answer(i); }}
     }}
     if root.toast != \"\": KToast {{
         x: (parent.width - self.width) / 2;

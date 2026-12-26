@@ -229,6 +229,38 @@ pub struct Confirm {
     pub title: Text,
     #[serde(default)]
     pub text: Option<Text>,
+    /// testo in monospazio sotto il testo (un comando, un percorso)
+    #[serde(default)]
+    pub code: Option<Value>,
+    /// righe secondarie, ognuna con la sua condizione
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    /// testo del pulsante che conferma (predefinito `core.action.confirm`)
+    #[serde(default)]
+    pub ok: Option<Text>,
+    #[serde(default)]
+    pub variant: Option<Variant>,
+    /// altri pulsanti: la stessa chiamata con questi campi in più nel corpo
+    #[serde(default)]
+    pub alternatives: Vec<Alternative>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub text: Text,
+    #[serde(default)]
+    pub visible: Option<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alternative {
+    pub label: Text,
+    #[serde(default)]
+    pub variant: Option<Variant>,
+    #[serde(default)]
+    pub body: Map<String, Value>,
 }
 
 /// Quello che fa un pulsante
@@ -394,6 +426,19 @@ impl Check<'_> {
         match v {
             Value::String(s) if s.starts_with('$') => self.path(at, s, in_row),
             Value::Array(a) => a.iter().for_each(|x| self.value(at, x, in_row)),
+            // operatori: { "$eq": [a, b] }, { "$not": x }
+            Value::Object(m) if m.keys().any(|k| k.starts_with('$')) => {
+                let ok = m.len() == 1
+                    && match m.iter().next() {
+                        Some((k, Value::Array(a))) if k == "$eq" => a.len() == 2,
+                        Some((k, _)) => k == "$not",
+                        None => false,
+                    };
+                if !ok {
+                    self.bad(at, "operator: {\"$eq\": [a, b]} or {\"$not\": x}");
+                }
+                m.values().for_each(|x| self.value(at, x, in_row));
+            }
             Value::Object(m) => m.values().for_each(|x| self.value(at, x, in_row)),
             _ => {}
         }
@@ -582,8 +627,26 @@ impl Check<'_> {
                 }
                 if let Some(c) = confirm {
                     self.text(at, &c.title, in_row);
-                    if let Some(t) = &c.text {
+                    for t in c.text.iter().chain(&c.ok) {
                         self.text(at, t, in_row);
+                    }
+                    if let Some(v) = &c.code {
+                        self.value(at, v, in_row);
+                    }
+                    for n in &c.notes {
+                        self.text(at, &n.text, in_row);
+                        if let Some(v) = &n.visible {
+                            self.value(at, v, in_row);
+                        }
+                    }
+                    if c.alternatives.len() > 3 {
+                        self.bad(at, "at most 3 alternatives");
+                    }
+                    for alt in &c.alternatives {
+                        self.text(at, &alt.label, in_row);
+                        for v in alt.body.values() {
+                            self.value(at, v, in_row);
+                        }
                     }
                 }
             }

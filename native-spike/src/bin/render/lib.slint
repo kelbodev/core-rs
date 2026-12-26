@@ -21,6 +21,9 @@ export global Theme {
     in-out property <length> font-size: 13px;
 }
 
+export struct CLine { text: string, kind: string }
+export struct CButton { label: string, variant: string }
+
 export struct TRow {
     cells: [string],
     shown: [bool],
@@ -116,14 +119,15 @@ component KCheck inherits HorizontalLayout {
 // Conferma di un'azione (confirm di ui.json): sopra la sezione, come i dialoghi delle estensioni
 component KConfirm inherits Rectangle {
     in property <string> title;
-    in property <string> text;
-    in property <string> ok;
+    in property <[CLine]> lines;
+    in property <[CButton]> buttons;
     in property <string> cancel;
-    callback answer(bool);
+    // -1 annulla, altrimenti l'indice del pulsante
+    callback answer(int);
     background: Theme.overlay;
     TouchArea {}
     Rectangle {
-        width: min(520px, root.width - 40px);
+        width: min(560px, root.width - 40px);
         height: box.preferred-height;
         border-radius: 8px;
         border-width: 1px;
@@ -135,12 +139,25 @@ component KConfirm inherits Rectangle {
             padding: 18px;
             spacing: 12px;
             Text { text: root.title; color: Theme.text; font-size: 15px; font-weight: 700; wrap: word-wrap; }
-            Text { text: root.text; color: Theme.muted; font-size: Theme.font-size; wrap: word-wrap; }
+            for l in root.lines: Rectangle {
+                background: l.kind == "code" ? Theme.surface2 : transparent;
+                border-radius: l.kind == "code" ? Theme.radius : 0px;
+                height: line.preferred-height + (l.kind == "code" ? 16px : 0px);
+                line := Text {
+                    x: l.kind == "code" ? 10px : 0px;
+                    width: parent.width - 2 * self.x;
+                    text: l.text;
+                    wrap: word-wrap;
+                    font-size: l.kind == "note" ? Theme.font-size - 1px : Theme.font-size;
+                    font-family: l.kind == "code" ? "monospace" : "";
+                    color: l.kind == "text" ? Theme.text : Theme.muted;
+                }
+            }
             HorizontalLayout {
                 spacing: 8px;
                 alignment: end;
-                KButton { text: root.cancel; clicked => { root.answer(false); } }
-                KButton { text: root.ok; variant: "primary"; clicked => { root.answer(true); } }
+                KButton { text: root.cancel; clicked => { root.answer(-1); } }
+                for b[i] in root.buttons: KButton { text: b.label; variant: b.variant; clicked => { root.answer(i); } }
             }
         }
     }

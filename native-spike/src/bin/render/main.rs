@@ -12,7 +12,7 @@ mod codegen;
 mod theme;
 
 use codegen::{Cell, Plan};
-use kelbo_ui_model::{Action, Context, Text, Ui, load};
+use kelbo_ui_model::{Action, Context, Text, Ui, Variant, load};
 use serde_json::{Map, Value, json};
 use slint::{Brush, Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use slint_interpreter::{ComponentInstance, Struct, Value as SV};
@@ -91,6 +91,17 @@ fn field<'a>(mut v: &'a Value, path: &str) -> &'a Value {
 impl App {
     /// `$state.x`, `$data.<sorgente>.…`, `$row.…`; un letterale resta com'è
     fn eval(&self, v: &Value, row: Option<&Value>) -> Value {
+        if let Value::Object(m) = v
+            && m.len() == 1
+        {
+            match m.iter().next() {
+                Some((k, Value::Array(a))) if k == "$eq" && a.len() == 2 => {
+                    return Value::Bool(self.eval(&a[0], row) == self.eval(&a[1], row));
+                }
+                Some((k, x)) if k == "$not" => return Value::Bool(!truthy(&self.eval(x, row))),
+                _ => {}
+            }
+        }
         let Value::String(p) = v else {
             return match v {
                 Value::Object(m) => Value::Object(
@@ -254,6 +265,28 @@ impl App {
         }
     }
 
+    /// GET di una sorgente, in un thread; il risultato torna nel ciclo di Slint (metodo: si
+    /// chiama già dentro with_app, che non si può riprendere)
+    fn fetch(&self, source: String) {
+        let Some(path) = self.model.data.get(&source).map(|s| s.get.clone()) else {
+            return;
+        };
+        let url = format!("{}{path}", self.base);
+        std::thread::spawn(move || {
+            let r = http("GET", &url, None);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_app(|a| match r {
+                    Ok((s, v)) if s < 400 => {
+                        a.data.insert(source, v);
+                        a.refresh();
+                    }
+                    Ok((s, v)) => a.answered(s, v),
+                    Err(e) => a.toast(e, true),
+                });
+            });
+        });
+    }
+
     fn toast(&mut self, text: String, error: bool) {
         self.set("toast", SV::String(text.into()));
         self.set("toast-error", SV::Bool(error));
@@ -279,21 +312,62 @@ impl App {
 
     fn run(&mut self, action: Action, row: Option<Value>) {
         match &action {
-            Action::Reload { reload } => fetch(reload.clone()),
+            Action::Reload { reload } => self.fetch(reload.clone()),
             Action::Call {
                 confirm: Some(c), ..
             } => {
-                let title = self.text(&c.title, row.as_ref());
-                let text = c
-                    .text
-                    .as_ref()
-                    .map(|t| self.text(t, row.as_ref()))
-                    .unwrap_or_default();
-                let ok = resolve(&self.catalog, "core.action.confirm", &Map::new());
+                let r = row.as_ref();
+                let line = |text: String, kind: &str| {
+                    SV::Struct(Struct::from_iter([
+                        ("text".to_string(), SV::String(text.into())),
+                        ("kind".to_string(), SV::String(kind.into())),
+                    ]))
+                };
+                let mut lines = vec![];
+                if let Some(t) = &c.text {
+                    lines.push(line(self.text(t, r), "text"));
+                }
+                if let Some(v) = &c.code {
+                    let code = show(&self.eval(v, r));
+                    if !code.is_empty() {
+                        lines.push(line(code, "code"));
+                    }
+                }
+                for n in &c.notes {
+                    if n.visible.as_ref().is_none_or(|v| truthy(&self.eval(v, r))) {
+                        lines.push(line(self.text(&n.text, r), "note"));
+                    }
+                }
+                let button = |label: String, v: Option<Variant>| {
+                    SV::Struct(Struct::from_iter([
+                        ("label".to_string(), SV::String(label.into())),
+                        (
+                            "variant".to_string(),
+                            SV::String(codegen::variant(v).into()),
+                        ),
+                    ]))
+                };
+                // prima le alternative, ultimo (a destra) il pulsante principale
+                let mut buttons: Vec<SV> = c
+                    .alternatives
+                    .iter()
+                    .map(|a| button(self.text(&a.label, r), a.variant))
+                    .collect();
+                let ok = match &c.ok {
+                    Some(t) => self.text(t, r),
+                    None => resolve(&self.catalog, "core.action.confirm", &Map::new()),
+                };
+                buttons.push(button(ok, c.variant.or(Some(Variant::Primary))));
                 let cancel = resolve(&self.catalog, "core.action.cancel", &Map::new());
-                self.set("confirm-title", SV::String(title.into()));
-                self.set("confirm-text", SV::String(text.into()));
-                self.set("confirm-ok", SV::String(ok.into()));
+                self.set("confirm-title", SV::String(self.text(&c.title, r).into()));
+                self.set(
+                    "confirm-lines",
+                    SV::Model(ModelRc::new(VecModel::from(lines))),
+                );
+                self.set(
+                    "confirm-buttons",
+                    SV::Model(ModelRc::new(VecModel::from(buttons))),
+                );
                 self.set("confirm-cancel", SV::String(cancel.into()));
                 self.set("confirm-open", SV::Bool(true));
                 self.pending = Some((action, row));
@@ -309,19 +383,31 @@ impl App {
         }
     }
 
-    fn answer(&mut self, yes: bool) {
+    /// La risposta al dialogo: -1 annulla, l'ultimo pulsante conferma, gli altri sono le
+    /// alternative (la stessa chiamata con i loro campi nel corpo)
+    fn answer(&mut self, choice: i32) {
         self.set("confirm-open", SV::Bool(false));
-        if let Some((Action::Call { call, .. }, row)) = self.pending.take()
-            && yes
-        {
-            self.run(
-                Action::Call {
-                    call,
-                    confirm: None,
-                },
-                row,
-            );
+        let Some((Action::Call { mut call, confirm }, row)) = self.pending.take() else {
+            return;
+        };
+        let Ok(i) = usize::try_from(choice) else {
+            return;
+        };
+        let alts = confirm.map(|c| c.alternatives).unwrap_or_default();
+        if let Some(alt) = alts.get(i) {
+            for (k, v) in &alt.body {
+                call.body.insert(k.clone(), v.clone());
+            }
+        } else if i != alts.len() {
+            return;
         }
+        self.run(
+            Action::Call {
+                call,
+                confirm: None,
+            },
+            row,
+        );
     }
 
     /// La risposta di una chiamata: errore → toast; `ui` della risposta (toast, reload, confirm);
@@ -348,7 +434,7 @@ impl App {
             _ => self.model.data.keys().cloned().collect(),
         };
         for s in reload {
-            fetch(s);
+            self.fetch(s);
         }
     }
 }
@@ -378,33 +464,6 @@ fn resolve(cat: &Map<String, Value>, key: &str, params: &Map<String, Value>) -> 
         out = out.replace(&format!("{{{k}}}"), &s);
     }
     out
-}
-
-/// GET di una sorgente, in un thread; il risultato torna nel ciclo di Slint
-fn fetch(source: String) {
-    let Some((url, base)) = with_app(|a| {
-        (
-            a.model.data.get(&source).map(|s| s.get.clone()),
-            a.base.clone(),
-        )
-    }) else {
-        return;
-    };
-    let Some(path) = url else { return };
-    let url = format!("{base}{path}");
-    std::thread::spawn(move || {
-        let r = http("GET", &url, None);
-        let _ = slint::invoke_from_event_loop(move || {
-            with_app(|a| match r {
-                Ok((s, v)) if s < 400 => {
-                    a.data.insert(source, v);
-                    a.refresh();
-                }
-                Ok((s, v)) => a.answered(s, v),
-                Err(e) => a.toast(e, true),
-            });
-        });
-    });
 }
 
 fn request(method: String, url: String, body: Option<Value>) {
@@ -547,8 +606,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         SV::Void
     })?;
     ui.set_callback("confirm-answer", |args| {
-        let yes = matches!(args, [SV::Bool(true)]);
-        with_app(|a| a.answer(yes));
+        let choice = match args {
+            [SV::Number(n)] => *n as i32,
+            _ => -1,
+        };
+        with_app(|a| a.answer(choice));
         SV::Void
     })?;
     let handle = ui.clone_strong();
@@ -567,9 +629,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
     });
     with_app(|a| a.refresh());
-    for s in sources {
-        fetch(s);
-    }
+    with_app(|a| {
+        for s in sources {
+            a.fetch(s);
+        }
+    });
     let quit = Timer::default();
     if let Some(secs) = arg("--shot").and_then(|s| s.parse::<u64>().ok()) {
         quit.start(TimerMode::SingleShot, Duration::from_secs(secs), || {
@@ -610,10 +674,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     let confirmer = Timer::default();
-    if let Some(secs) = arg("--confirm").and_then(|s| s.parse::<u64>().ok()) {
-        confirmer.start(TimerMode::SingleShot, Duration::from_secs(secs), || {
-            with_app(|a| a.answer(true));
-        });
+    // --confirm <secondi>[@<pulsante>]: preme un pulsante del dialogo (predefinito l'ultimo)
+    if let Some(spec) = arg("--confirm") {
+        let (secs, button) = spec.split_once('@').unwrap_or((&spec, ""));
+        let secs: u64 = secs.parse().unwrap_or(0);
+        let button: Option<i32> = button.parse().ok();
+        confirmer.start(
+            TimerMode::SingleShot,
+            Duration::from_secs(secs),
+            move || {
+                with_app(|a| {
+                    let last = a
+                        .pending
+                        .as_ref()
+                        .and_then(|(act, _)| match act {
+                            Action::Call {
+                                confirm: Some(c), ..
+                            } => Some(c.alternatives.len() as i32),
+                            _ => None,
+                        })
+                        .unwrap_or(0);
+                    a.answer(button.unwrap_or(last));
+                });
+            },
+        );
     }
     ui.run()?;
     APP.with(|a| a.borrow_mut().take());

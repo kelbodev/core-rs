@@ -36,7 +36,19 @@
               "visible": "$row.own",
               "action": {
                 "call": { "method": "POST", "path": "/stop", "body": { "port": "$row.port", "pid": "$row.pid", "force": false } },
-                "confirm": { "title": { "key": "confirm.title", "params": { "port": "$row.port" } }, "text": { "key": "confirm.text", "params": { "name": "$row.name", "pid": "$row.pid", "port": "$row.port" } } }
+                "confirm": {
+                  "title": { "key": "confirm.title", "params": { "port": "$row.port" } },
+                  "text": { "key": "confirm.text", "params": { "name": "$row.name", "pid": "$row.pid", "port": "$row.port" } },
+                  "code": "$row.command",
+                  "notes": [
+                    { "text": { "key": "confirm.via", "params": { "owner": "$row.owner.label" } }, "visible": "$row.owner" },
+                    { "text": "confirm.forceHint", "visible": { "$not": { "$eq": ["$data.list.platform", "win32"] } } },
+                    { "text": "confirm.forceHintWin", "visible": { "$eq": ["$data.list.platform", "win32"] } }
+                  ],
+                  "ok": "stop",
+                  "variant": "primary",
+                  "alternatives": [{ "label": "forceStop", "variant": "danger", "body": { "force": true } }]
+                }
               }
             }
           }

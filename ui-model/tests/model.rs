@@ -27,6 +27,10 @@ fn ctx() -> Context {
         "stop",
         "confirm.title",
         "confirm.text",
+        "confirm.via",
+        "confirm.forceHint",
+        "confirm.forceHintWin",
+        "forceStop",
     ] {
         catalog.insert(k.into(), json!(k));
     }
@@ -112,4 +116,23 @@ fn blocchi_web_dichiarati() {
     );
     c.web_files.insert("terminal.html".into());
     load(ui, &c).unwrap();
+}
+
+#[test]
+fn operatori_dei_valori() {
+    let e = load(
+        &PORTS.replace("{ \"$not\": { \"$eq\"", "{ \"$nope\": { \"$eq\""),
+        &ctx(),
+    )
+    .unwrap_err();
+    assert!(e[0].what.contains("operator"), "{e:?}");
+    let e = load(
+        &PORTS.replace(
+            "[\"$data.list.platform\", \"win32\"] } }",
+            "[\"$data.list.platform\"] } }",
+        ),
+        &ctx(),
+    )
+    .unwrap_err();
+    assert!(e[0].what.contains("operator"), "{e:?}");
 }
