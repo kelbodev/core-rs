@@ -23,6 +23,20 @@ pub struct Runtime {
     /// la shell apre un'altra sezione (`{ "section": … }`)
     pub open_section: Box<dyn Fn(String)>,
     timers: Vec<Timer>,
+    /// dove stanno i blocchi web mostrati, (sezione, blocco) → rettangolo logico e ultima volta
+    pub web_spots: HashMap<(usize, usize), WebSpot>,
+    /// i messaggi per le pagine dei blocchi (azione `web`): (sezione, id del blocco, messaggio)
+    pub web_messages: Vec<(usize, String, Value)>,
+}
+
+/// Il posto di un blocco web nella finestra, detto dalla sezione ogni 100 ms
+#[derive(Clone, Copy)]
+pub struct WebSpot {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub seen: std::time::Instant,
 }
 
 thread_local! {
@@ -149,6 +163,61 @@ impl Runtime {
             pending: None,
             open_section,
             timers: vec![],
+            web_spots: HashMap::new(),
+            web_messages: vec![],
+        }
+    }
+
+    /// La pagina di un blocco web: indirizzo (con i `params` nella query e la lingua) e i
+    /// parametri calcolati dallo stato, per accorgersi quando cambiano
+    pub fn web_page(&self, idx: usize, w: usize) -> Option<(String, Value)> {
+        let s = self.sections.get(idx)?;
+        let plan = s.plan.webs.get(w)?;
+        let params = match &plan.params {
+            Value::Object(m) => Value::Object(
+                m.iter()
+                    .map(|(k, v)| (k.clone(), s.eval(v, &Map::new())))
+                    .collect(),
+            ),
+            _ => json!({}),
+        };
+        let server = s
+            .base
+            .strip_suffix(&format!("/api/ext/{}", s.code))
+            .unwrap_or(&s.base);
+        let mut url = format!(
+            "{server}/ext/{}/{}?lang={}",
+            s.code,
+            plan.src,
+            crate::section::encode(&s.lang)
+        );
+        for (k, v) in params.as_object().into_iter().flatten() {
+            let text = match v {
+                Value::String(t) => t.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            url.push_str(&format!(
+                "&{}={}",
+                crate::section::encode(k),
+                crate::section::encode(&text)
+            ));
+        }
+        Some((url, params))
+    }
+
+    /// Un dialogo o una domanda della sezione è aperto: i blocchi web, che starebbero sopra,
+    /// si nascondono finché si chiude
+    pub fn overlay_open(&self, idx: usize) -> bool {
+        self.sections.get(idx).is_some_and(|s| !s.dialog.is_empty())
+            || self.pending.as_ref().is_some_and(|p| p.0 == idx)
+    }
+
+    /// Una pagina di un blocco chiede qualcosa alla sezione: `{ ui }` come una risposta
+    /// (messaggio, stato, dialoghi, sorgenti da ricaricare, domanda)
+    pub fn web_reply(&mut self, idx: usize, body: Value) {
+        if idx < self.sections.len() {
+            self.answered(idx, 200, body);
         }
     }
 
@@ -179,6 +248,27 @@ impl Runtime {
                     slint::Timer::single_shot(Duration::ZERO, move || {
                         with_rt(|rt| rt.act(idx, i, &path));
                     });
+                }
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "web-area", move |args| {
+                if let [
+                    SV::Number(w),
+                    SV::Number(x),
+                    SV::Number(y),
+                    SV::Number(wd),
+                    SV::Number(h),
+                ] = args
+                {
+                    let spot = WebSpot {
+                        x: *x,
+                        y: *y,
+                        w: *wd,
+                        h: *h,
+                        seen: std::time::Instant::now(),
+                    };
+                    let w = *w as usize;
+                    with_rt(|rt| rt.web_spots.insert((idx, w), spot));
                 }
                 SV::Void
             });
@@ -594,7 +684,10 @@ impl Runtime {
                 (self.open_section)(code)
             }
             Action::Core(panel) => (self.open_section)(format!("\u{1}{panel}")),
-            Action::Web { .. } => {}
+            Action::Web { id, message } => {
+                let message = self.sections[idx].eval(&message, &vars);
+                self.web_messages.push((idx, id, message));
+            }
             Action::Do(list) => {
                 for a in list {
                     self.run(idx, a, vars.clone());

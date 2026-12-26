@@ -51,7 +51,7 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `progress` | `value` (0..1), `tone`; in a row it takes the free width and is centered vertically |
 | `swatch` | `color` (`#rrggbb` or a tone, from the data), `text` (inside), `textColor`, `selected` (a ring), `action` (clickable) |
 | `slider` | `bind` (a number of the state), `min`, `max`, `step`, `track` (`plain`, `hue`: the hue wheel 0–360, `gradient`: from `from` to `to`, colors from the data), `change` (action when released) |
-| `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
+| `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values from the state passed to the page, see "Web blocks") |
 
 A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 
@@ -71,6 +71,19 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 - What the interface shows after a call is decided by the extension's backend: the answer of the route may carry `"ui"`, `{ "toast": { "text", "detail", "kind" }, "reload": ["list"], "confirm": { … }, "then": { method, path, body } }`. Texts are keys of the extension's catalog with their values already filled (`{ "key": "stopped.signal", "params": { "port": "18081" } }`), drawn in the user's language; `confirm` is the same as in `ui.json` and `then` the call it makes when confirmed (a route of the extension, checked like `ui.json`). Without `ui` every source is reloaded. Ports answers `/stop` with the toast for the port freed, or, when the port is still in use, the question to force it.
 
 ## Validation
+
+## Web blocks
+
+A `web` block is a child webview of the window, over the place the native layout gives it, loading `/ext/<code>/<src>?lang=<lang>&<params>`. `frontend.web` lists the page and what it needs: files, and folders with `/` at the end (`"vendor/xterm/"`), whose files are all served; nothing else of the extension's folder is.
+
+Before its own scripts the page finds:
+
+- the theme's variables on `:root` (`--bg`, `--surface`, `--surface2`, `--border`, `--text`, `--muted`, `--accent`, `--terminal-bg`, `--ansi-*`…), the same ones the native parts use;
+- `window.kelbo`: `id` (the block's), `params` (as worked out from the state), `reply(ui)` (the section handles it as the `ui` of a route's answer: `toast`, `set`, `open`, `close`, `reload`, `confirm` with `then`), `openSection(code)`.
+
+Changed `params` reach the page as a `kelbo-params` event (`event.detail`), without reloading it; the action `{ "web": { "id": "<block>", "message": … } }` of the section as a `kelbo-message` event. The page calls the extension's routes itself (`fetch('/api/ext/<code>/…')`, same origin), and its streams (SSE) the same way.
+
+A block is shown while the native layout shows it: one hidden by `visible`, another tab or another section keeps its page (the terminal keeps its session) but is not drawn. While a dialog or a question of the section is open, its blocks are hidden, because nothing native can be drawn over a child window; for the same reason a toast can end up under a block.
 
 Kelbo reads `ui.json` when the extension is loaded and refuses it with the reasons (the extension is shown as broken, like a manifest error): version, known component types and fields, `bind` names in `state`, `get` and `call` paths among `backend.routes` with that method, `web.src` among the declared files, text keys in the extension's Italian catalog, at most 64 levels and 2000 components. A described section never runs code from the extension in the interface.
 

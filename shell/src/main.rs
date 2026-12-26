@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use slint_interpreter::{ComponentInstance, Struct, Value as SV};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
@@ -95,6 +96,30 @@ fn ext_color(v: &Value, fallback: Color) -> Color {
         .and_then(theme::color)
         .map(|theme::Rgba(r, g, b, a)| Color::from_argb_u8(a, r, g, b))
         .unwrap_or(fallback)
+}
+
+/// La webview di un blocco web, con quello che le è stato dato per ultimo
+struct Block {
+    view: wry::WebView,
+    params: Value,
+    shown: bool,
+    at: (f64, f64, f64, f64),
+}
+
+/// Lo script che la pagina di un blocco trova prima dei suoi: le variabili del tema e `kelbo`
+/// (`params`, `reply(ui)` come la risposta di una rotta, `openSection(code)`); poi gli eventi
+/// `kelbo-params` (parametri cambiati) e `kelbo-message` (azione `web` della sezione)
+fn block_script(css: &str, id: &str, params: &Value) -> String {
+    let css = Value::String(css.to_string());
+    let id = Value::String(id.to_string());
+    format!(
+        "(()=>{{const st=document.createElement('style');st.textContent={css};\
+const add=()=>(document.head||document.documentElement).appendChild(st);\
+if(document.head)add();else document.addEventListener('DOMContentLoaded',add);\
+window.kelbo={{id:{id},params:{params},\
+reply(ui){{window.ipc.postMessage('kelbo-ui\\n'+JSON.stringify(ui))}},\
+openSection(code){{window.ipc.postMessage('kelbo-section\\n'+code)}}}};}})();"
+    )
 }
 
 struct Kelbo {
@@ -650,6 +675,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     };
+    // i blocchi web delle sezioni descritte: una webview figlia ciascuno, sopra il posto che la
+    // sezione dice (ogni 100 ms finché il blocco è mostrato)
+    let web_css = kelbo
+        .as_ref()
+        .map(|k| theme::web_css(&k.tokens))
+        .unwrap_or_default();
+    let (btx, brx) = mpsc::channel::<(usize, String)>();
+    let mut blocks: HashMap<(usize, usize), Block> = HashMap::new();
     let follow = Timer::default();
     {
         let (weak, web) = (ui.as_weak(), web.clone());
@@ -724,6 +757,101 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = w.set_bounds(b);
                 last = now;
                 repaint = 30;
+            }
+            // le richieste delle pagine dei blocchi: `{ ui }` come una risposta, o una sezione
+            while let Ok((idx, body)) = brx.try_recv() {
+                if let Some(code) = body.strip_prefix("kelbo-section\n") {
+                    let _ = ui.set_property("active", SV::String(SharedString::from(code)));
+                } else if let Some(json) = body.strip_prefix("kelbo-ui\n")
+                    && let Ok(v) = serde_json::from_str::<Value>(json)
+                {
+                    native::with_rt(|rt| rt.web_reply(idx, json!({ "ui": v })));
+                }
+            }
+            let since = std::time::Instant::now();
+            let wanted = native::with_rt(|rt| {
+                let list: Vec<_> = rt
+                    .web_spots
+                    .iter()
+                    .map(|(&(idx, w), spot)| {
+                        let s = &rt.sections[idx];
+                        let live = since.duration_since(spot.seen) < Duration::from_millis(350);
+                        let show = live
+                            && !modal
+                            && !rt.overlay_open(idx)
+                            && (s.code == active || s.widget.is_some());
+                        let id = s.plan.webs.get(w).map(|p| p.id.clone()).unwrap_or_default();
+                        ((idx, w), *spot, show, id, rt.web_page(idx, w))
+                    })
+                    .collect();
+                (list, std::mem::take(&mut rt.web_messages))
+            });
+            if let Some((list, messages)) = wanted {
+                for ((idx, w), spot, show, id, page) in list {
+                    let rect = Rect {
+                        position: dpi::LogicalPosition::new(spot.x, spot.y).into(),
+                        size: dpi::LogicalSize::new(spot.w.max(1.0), spot.h.max(1.0)).into(),
+                    };
+                    let Some((url, params)) = page else { continue };
+                    if show && !blocks.contains_key(&(idx, w)) {
+                        let handle = ui.window().window_handle();
+                        if wry::raw_window_handle::HasWindowHandle::window_handle(&handle).is_err() {
+                            continue;
+                        }
+                        let script = block_script(&web_css, &id, &params);
+                        let tx = Mutex::new(btx.clone());
+                        match WebViewBuilder::new()
+                            .with_url(&url)
+                            .with_bounds(rect)
+                            .with_initialization_script(&script)
+                            .with_ipc_handler(move |req| {
+                                let _ = tx.lock().map(|t| t.send((idx, req.body().clone())));
+                            })
+                            .build_as_child(&handle)
+                        {
+                            Ok(view) => {
+                                blocks.insert(
+                                    (idx, w),
+                                    Block { view, params: params.clone(), shown: true, at: (-1.0, -1.0, -1.0, -1.0) },
+                                );
+                                repaint = 30;
+                            }
+                            Err(e) => eprintln!("blocco web {id}: {e}"),
+                        }
+                        continue;
+                    }
+                    let Some(b) = blocks.get_mut(&(idx, w)) else { continue };
+                    if b.shown != show {
+                        let _ = b.view.set_visible(show);
+                        b.shown = show;
+                        repaint = 30;
+                    }
+                    let at = (spot.x, spot.y, spot.w, spot.h);
+                    if show && b.at != at {
+                        let _ = b.view.set_bounds(rect);
+                        b.at = at;
+                        repaint = 30;
+                    }
+                    // parametri cambiati: la pagina li riceve senza ricaricarsi
+                    if b.params != params {
+                        let _ = b.view.evaluate_script(&format!(
+                            "window.kelbo&&(kelbo.params={p});window.dispatchEvent(new CustomEvent('kelbo-params',{{detail:{p}}}))",
+                            p = params
+                        ));
+                        b.params = params;
+                    }
+                }
+                for (idx, id, message) in messages {
+                    let found = native::with_rt(|rt| {
+                        rt.sections[idx].plan.webs.iter().position(|p| p.id == id)
+                    })
+                    .flatten();
+                    if let Some(b) = found.and_then(|w| blocks.get(&(idx, w))) {
+                        let _ = b.view.evaluate_script(&format!(
+                            "window.dispatchEvent(new CustomEvent('kelbo-message',{{detail:{message}}}))"
+                        ));
+                    }
+                }
             }
             // dopo che la webview nasce o si sposta, la finestra va ridipinta tutta: il
             // renderer di Slint ridisegna solo le zone cambiate, e il resto (X11) resta nero

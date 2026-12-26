@@ -73,6 +73,19 @@ pub fn color(v: &str) -> Option<Rgba> {
     Some(Rgba(c(p[0])?, c(p[1])?, c(p[2])?, a))
 }
 
+/// Il foglio da dare ai blocchi web: le stesse variabili, su `:root` (vale con o senza data-theme)
+pub fn web_css(tokens: &Tokens) -> String {
+    let mut s = String::from(":root{");
+    for (n, Rgba(r, g, b, a)) in tokens {
+        s.push_str(&format!(
+            "--{n}:rgba({r},{g},{b},{:.3});",
+            *a as f32 / 255.0
+        ));
+    }
+    s.push('}');
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

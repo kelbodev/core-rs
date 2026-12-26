@@ -96,6 +96,17 @@ pub struct Plan {
     pub widgets: Option<WidgetsPlan>,
     /// i nodi `fields`: (oggetto dello stato, scope della lista dei campi)
     pub fields: Vec<(String, usize)>,
+    /// i blocchi web (`web`), nell'ordine dell'indice che la sezione manda con `web-area`
+    pub webs: Vec<WebPlan>,
+}
+
+/// Un blocco web: la pagina (`src`, un file di `frontend.web`) e i suoi `params`, calcolati
+/// dallo stato della sezione
+#[derive(Clone)]
+pub struct WebPlan {
+    pub id: String,
+    pub src: String,
+    pub params: Value,
 }
 
 pub type Resolve<'a> = &'a dyn Fn(&str) -> String;
@@ -846,9 +857,19 @@ impl Gen<'_> {
             "each" => self.each(n, scope, ind),
             "table" => self.table(n, scope, ind),
             "web" => {
-                let id = n.str("id").unwrap_or("");
+                // la pagina sta in una webview figlia della finestra, sopra questo rettangolo:
+                // il timer dice alla shell dove sta finché il blocco è mostrato (con `if`, un
+                // blocco nascosto smette di dirlo e la shell nasconde la sua webview)
+                let w = self.plan.webs.len();
+                self.plan.webs.push(WebPlan {
+                    id: n.str("id").unwrap_or("").to_string(),
+                    src: n.str("src").unwrap_or("").to_string(),
+                    params: n.get("params").cloned().unwrap_or(Value::Null),
+                });
+                let p = &self.p;
+                let r = format!("web{w}");
                 format!(
-                    "{pre}Rectangle {{ vertical-stretch: 1; horizontal-stretch: 1; min-height: 120px; background: Theme.bg;\n{pre}    Text {{ text: \"web: {id}\"; color: Theme.muted; }}\n{pre}}}\n"
+                    "{pre}{r} := Rectangle {{ vertical-stretch: 1; horizontal-stretch: 1; min-height: 120px; background: Theme.bg;\n{pre}    Timer {{ interval: 100ms; running: true; triggered => {{ {p}.web-area({w}, {r}.absolute-position.x, {r}.absolute-position.y, {r}.width, {r}.height); }} }}\n{pre}}}\n"
                 )
             }
             "widgets" => self.widgets(n, scope, ind),
@@ -1363,6 +1384,7 @@ export global {prefix} {{
 {props}{extra}    in property <color> ext: Theme.accent;
     in property <string> dialog;
     callback act(int, string);
+    callback web-area(int, length, length, length, length);
     callback pick(int, int);
     callback fedit(int, string, string);
     callback fpick(int, string, int);
@@ -1380,6 +1402,46 @@ component {prefix}Section inherits Rectangle {{
 #[cfg(test)]
 mod tests {
     use super::lit;
+
+    /// Una sezione con un blocco web: il piano lo conta con i suoi parametri e il sorgente,
+    /// con il timer che dice dove sta, compila
+    #[test]
+    fn blocco_web() {
+        let manifest = serde_json::json!({ "frontend": { "web": ["page.html", "vendor/"] }, "backend": { "routes": [] } });
+        let ui_json = serde_json::json!({ "version": 1, "state": { "who": "x" }, "root": { "type": "column", "children": [
+            { "type": "web", "id": "term", "src": "page.html", "params": { "who": "$state.who" } } ] } });
+        let ctx = kelbo_ui_model::Context::from_manifest(&manifest, &serde_json::json!({}));
+        let ui = kelbo_ui_model::from_value(&ui_json, &ctx).expect("ui valido");
+        let (src, plan) = super::generate(&ui, "S1", &|k| k.to_string(), &[], false);
+        assert_eq!(plan.webs.len(), 1);
+        assert_eq!(
+            (plan.webs[0].id.as_str(), plan.webs[0].src.as_str()),
+            ("term", "page.html")
+        );
+        assert_eq!(plan.webs[0].params["who"], "$state.who");
+        assert!(
+            src.contains("S1.web-area(0, web0.absolute-position.x"),
+            "{src}"
+        );
+        let full = format!(
+            "{}\nexport global Icons {{}}\n{src}\nexport component T inherits Window {{ S1Section {{}} }}\n",
+            crate::section::LIB
+        );
+        let compiler = slint_interpreter::Compiler::default();
+        let mut fut = std::pin::pin!(compiler.build_from_source(full, "t.slint".into()));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let result = loop {
+            if let std::task::Poll::Ready(r) = fut.as_mut().poll(&mut cx) {
+                break r;
+            }
+        };
+        let errors: Vec<String> = result
+            .diagnostics()
+            .filter(|d| d.level() == slint_interpreter::DiagnosticLevel::Error)
+            .map(|d| d.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
 
     #[test]
     fn graffe_nei_testi_letterali() {

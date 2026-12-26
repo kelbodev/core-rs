@@ -1023,15 +1023,26 @@ impl Extensions {
         } else {
             let is = |v: &Value| v.as_str() == Some(file);
             let fe = m.get("frontend").and_then(Value::as_object);
+            // una cartella di `frontend.web` (`vendor/xterm/`): i file che stanno sotto
+            let under = |v: &Value| {
+                v.as_str().is_some_and(|d| {
+                    d.ends_with('/') && file.starts_with(d) && file.len() > d.len()
+                })
+            };
+            let in_web = m["frontend"]["web"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(under));
             usable
-                && (fe.is_some_and(|f| {
-                    f.values()
-                        .any(|v| is(v) || v.as_array().is_some_and(|a| a.iter().any(is)))
-                }) || m["widgets"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|w| is(&w["js"]) || is(&w["ui"]))
+                && (in_web
+                    || fe.is_some_and(|f| {
+                        f.values()
+                            .any(|v| is(v) || v.as_array().is_some_and(|a| a.iter().any(is)))
+                    })
+                    || m["widgets"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|w| is(&w["js"]) || is(&w["ui"]))
                     || m["themes"]
                         .as_array()
                         .into_iter()

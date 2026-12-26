@@ -78,6 +78,17 @@ pub fn is_file(v: Option<&Value>) -> bool {
     })
 }
 
+/// Una voce di `frontend.web`: un file, o una cartella con `/` alla fine (`vendor/xterm/`), i cui
+/// file servono alla pagina di un blocco web
+fn is_web_entry(v: &Value) -> bool {
+    match v.as_str() {
+        Some(f) => is_file(Some(&Value::String(
+            f.strip_suffix('/').unwrap_or(f).to_string(),
+        ))),
+        None => false,
+    }
+}
+
 /// `RE.test(v || '')`: il valore convertito in testo come fa `RegExp.test`
 fn re_text(v: Option<&Value>) -> String {
     if js::truthy(v) {
@@ -285,9 +296,11 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
         if present(get(frontend, "web"))
             && !get(frontend, "web")
                 .and_then(Value::as_array)
-                .is_some_and(|a| a.iter().all(|f| is_file(Some(f))))
+                .is_some_and(|a| a.iter().all(is_web_entry))
         {
-            fail!("\"frontend.web\" deve essere una lista di file nella cartella");
+            fail!(
+                "\"frontend.web\" deve essere una lista di file o cartelle (con / alla fine) nella cartella"
+            );
         }
         if present(get(frontend, "panel")) && !is_bool(get(frontend, "panel")) {
             fail!("\"frontend.panel\" deve essere true o false");
@@ -718,6 +731,21 @@ pub fn kinds(m: &Value) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voci_dei_blocchi_web() {
+        assert!(is_web_entry(&json!("page.html")));
+        assert!(is_web_entry(&json!("vendor/xterm/")));
+        for bad in [
+            json!("../x/"),
+            json!("/abs/"),
+            json!("a//b"),
+            json!("/"),
+            json!(3),
+        ] {
+            assert!(!is_web_entry(&bad), "{bad}");
+        }
+    }
 
     fn base() -> Value {
         json!({ "code": "sample", "name": "Sample", "color": "#112233", "version": "1.0.0", "kelbo": "^2.0" })
