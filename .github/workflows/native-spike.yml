@@ -50,6 +50,12 @@ jobs:
           sleep 8
           screencapture -x shot.png || true
           wait $p
+      # anche nel log, in base64 tra due marcatori: si legge senza scaricare gli artifact
+      - name: Screenshot nel log
+        if: always()
+        shell: bash
+        run: |
+          if [ -f shot.png ]; then echo "SHOT-BEGIN"; base64 shot.png | tr -d '\n' | fold -w 4000; echo; echo "SHOT-END"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
