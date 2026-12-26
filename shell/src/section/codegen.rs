@@ -868,7 +868,7 @@ impl Gen<'_> {
         // a capo: le voci vanno nella riga successiva quando non ci stanno (allineate a sinistra)
         let wrap = n.str("direction") == Some("wrap");
         let (kind, align) = if wrap {
-            ("FlexboxLayout", "start; flex-wrap: wrap; cross-axis-alignment: start")
+            ("FlexboxLayout", "start; flex-wrap: wrap; cross-axis-alignment: stretch")
         } else {
             (kind, align)
         };
