@@ -4,7 +4,8 @@
 //! la pagina: elenco delle estensioni, layout (ordine delle schede, tema), cataloghi, icone.
 //!
 //! `kelbo-shell [--url http://127.0.0.1:<porta>] [--lang it|en] [--shot <secondi>]
-//! [--select <codice>@<secondi>] [--action <id>@<secondi>]`
+//! [--select <codice>@<secondi>] [--action <id>@<secondi>] [--parent]` (`--parent`: avviata da
+//! `kelbo`, che la tiene legata a sé con lo stdin)
 
 mod icons;
 mod native;
@@ -349,6 +350,14 @@ fn js(s: &str) -> String {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let base = base_url()?;
+    // avviata da `kelbo` (`--parent`): lo stdin è un tubo che resta aperto finché Kelbo vive;
+    // quando si chiude (Kelbo uscito, anche ucciso) la finestra si chiude con lui
+    if std::env::args().any(|a| a == "--parent") {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            std::process::exit(0);
+        });
+    }
     #[cfg(target_os = "linux")]
     gtk::init()?;
 
