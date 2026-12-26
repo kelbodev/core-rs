@@ -246,6 +246,38 @@ impl Ctx for CoreCtx {
             .and_then(project_of)
     }
 
+    fn widgets(&self, project: &str) -> Vec<Value> {
+        let Some(state) = self.app.upgrade() else {
+            return vec![];
+        };
+        let Some(p) = crate::projects::get(&state.store, project).ok().flatten() else {
+            return vec![];
+        };
+        let active = state.traits.active(&p);
+        let mut out = vec![];
+        for e in state.extensions.all().iter().filter(|e| e.usable()) {
+            let m = &e.manifest;
+            let needs: Vec<&str> = m["projects"]["traits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            if !needs.is_empty() && !active.iter().any(|t| needs.contains(&t.as_str())) {
+                continue;
+            }
+            for w in m["widgets"].as_array().into_iter().flatten() {
+                out.push(json!({
+                    "key": format!("{}/{}", e.code(), w["id"].as_str().unwrap_or("")),
+                    "extension": e.code(),
+                    "title": w["title"],
+                    "size": w["size"],
+                }));
+            }
+        }
+        out
+    }
+
     fn message(&self, e: &kelbo_ext::Error) -> String {
         api_error(&self.errors, e).message
     }

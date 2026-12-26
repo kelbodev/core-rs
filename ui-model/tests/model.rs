@@ -163,7 +163,16 @@ fn risposta_con_ui() {
         &ctx(),
     )
     .unwrap_err();
-    assert_eq!(e.len(), 2, "{e:?}");
+    assert_eq!(e.len(), 1, "{e:?}");
+    // sorgenti e stato che questa interfaccia non ha (il backend serve anche un widget): ignorati
+    let r = Reply::read(
+        &json!({ "reload": ["x", "list"], "set": { "nope": 1 } }),
+        &ui,
+        &ctx(),
+    )
+    .unwrap();
+    assert_eq!(r.reload, Some(vec!["list".to_string()]));
+    assert!(r.set.is_empty());
 }
 
 #[test]

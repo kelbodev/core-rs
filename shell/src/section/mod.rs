@@ -41,6 +41,8 @@ pub struct Section {
     /// variabili delle righe di ogni scope, per gli indici che arrivano dai pulsanti
     pub vars: Vec<HashMap<String, Map<String, Value>>>,
     pub dialog: String,
+    /// un widget (`<codice>:<id>`) e non la sezione dell'estensione
+    pub widget: Option<String>,
 }
 
 /// Un valore come testo: liste unite con `, `, vuoto `—`

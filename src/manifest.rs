@@ -383,7 +383,12 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
         {
             fail!("widget \"{id}\": \"size\" deve essere \"s\", \"m\" o \"l\"");
         }
-        if !is_file(w.get("js")) {
+        // un widget nativo (`ui`, docs/NATIVE-UI.md) o una pagina (`js`)
+        if present(w.get("ui")) {
+            if !is_file(w.get("ui")) {
+                fail!("widget \"{id}\": \"ui\" deve essere un file nella cartella");
+            }
+        } else if !is_file(w.get("js")) {
             fail!("widget \"{id}\": \"js\" deve essere un file nella cartella");
         }
         let mut out = w.as_object().cloned().unwrap_or_default();

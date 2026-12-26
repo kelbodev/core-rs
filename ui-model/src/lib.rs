@@ -642,6 +642,21 @@ pub const SCHEMA: &[(&str, bool, Fields)] = &[
         false,
         &[("title", F::Text), ("actions", F::Node)],
     ),
+    // i widget delle estensioni in una griglia (la dashboard): `items` dice quali, in che
+    // ordine e di che dimensione ({ key: "<codice>:<id>", size: s|m|l }); ogni widget riceve
+    // `project` nel suo stato `project`
+    (
+        "widgets",
+        false,
+        &[
+            ("items", F::List),
+            ("as", F::Str),
+            ("project", F::Value),
+            ("resize", F::Action),
+            ("remove", F::Action),
+            ("empty", F::Text),
+        ],
+    ),
     (
         "web",
         false,
@@ -1219,10 +1234,14 @@ impl Check<'_> {
         }
         // le variabili che il nodo definisce per i suoi figli (`each`, `table`)
         let mut inner = vars.to_vec();
-        if matches!(n.kind.as_str(), "each" | "table") {
+        if matches!(n.kind.as_str(), "each" | "table" | "widgets") {
             let var = n
                 .str("as")
-                .unwrap_or(if n.kind == "table" { "row" } else { "item" })
+                .unwrap_or(match n.kind.as_str() {
+                    "table" => "row",
+                    "widgets" => "w",
+                    _ => "item",
+                })
                 .to_string();
             if ["state", "data", "platform", "lang"].contains(&var.as_str()) || !valid_name(&var) {
                 self.bad(&at, format!("as: {var:?} is not a valid name"));
@@ -1492,12 +1511,13 @@ impl Reply {
                         .filter_map(Value::as_str)
                         .map(str::to_string)
                         .collect();
-                    for s in &list {
-                        if !ui.data.contains_key(s) {
-                            c.bad("ui.reload", format!("{s:?} is not a data source"));
-                        }
-                    }
-                    r.reload = Some(list);
+                    // un backend serve più interfacce (la sezione, un widget): le sorgenti che
+                    // questa non ha si lasciano stare
+                    r.reload = Some(
+                        list.into_iter()
+                            .filter(|s| ui.data.contains_key(s))
+                            .collect(),
+                    );
                 }
                 "confirm" => match Confirm::parse(x) {
                     Ok(q) => r.confirm = Some(q),
@@ -1509,18 +1529,18 @@ impl Reply {
                 },
                 "set" => match x.as_object() {
                     Some(s) => {
-                        for k in s.keys() {
-                            if !ui.state.contains_key(k) {
-                                c.bad("ui.set", format!("{k:?} is not in state"));
-                            }
-                        }
-                        r.set = s.clone();
+                        r.set = s
+                            .iter()
+                            .filter(|(k, _)| ui.state.contains_key(*k))
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect();
                     }
                     None => c.bad("ui.set", "an object"),
                 },
                 "close" => r.close = x.as_bool().unwrap_or(false),
                 "open" => match x.as_str() {
                     Some(d) if ui.dialogs.contains_key(d) => r.open = Some(d.into()),
+                    Some(_) => {}
                     _ => c.bad("ui.open", "a dialog name"),
                 },
                 _ => c.bad("ui", format!("unknown field {k:?}")),

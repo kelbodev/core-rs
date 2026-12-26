@@ -78,9 +78,30 @@ pub struct Plan {
     pub extra_state: Map<String, Value>,
     /// le azioni dei pulsanti dei dialoghi
     pub dialogs: Vec<String>,
+    pub widgets: Option<WidgetsPlan>,
 }
 
 pub type Resolve<'a> = &'a dyn Fn(&str) -> String;
+
+/// Un widget di un'estensione che una sezione può ospitare (nodo `widgets`)
+pub struct Hosted {
+    /// `<codice>:<id>`
+    pub key: String,
+    /// il prefisso della sua sezione generata
+    pub prefix: String,
+    pub code: String,
+    pub title: String,
+    pub icon: String,
+}
+
+/// I widget ospitati da una sezione: lo scope della lista che li ordina e le loro chiavi
+pub struct WidgetsPlan {
+    pub scope: usize,
+    pub var: String,
+    pub project: Option<Value>,
+    pub keys: Vec<String>,
+    pub prefixes: Vec<String>,
+}
 
 struct Gen<'a> {
     /// prefisso della sezione (`S3`): global, strutture e componente
@@ -88,6 +109,9 @@ struct Gen<'a> {
     plan: Plan,
     n: usize,
     t: Resolve<'a>,
+    hosted: &'a [Hosted],
+    /// proprietà del global in più (la griglia dei widget)
+    props: String,
 }
 
 /// Una stringa come letterale Slint
@@ -181,7 +205,7 @@ fn stretchy(n: &Node) -> bool {
     n.bool("stretch")
         || matches!(
             n.kind.as_str(),
-            "table" | "log" | "split" | "web" | "tabs" | "spacer" | "empty"
+            "table" | "log" | "split" | "web" | "tabs" | "spacer" | "empty" | "widgets"
         )
         || (matches!(n.kind.as_str(), "column" | "each") && n.bool("scroll"))
         || (n.kind == "input" && n.bool("multiline") && n.bool("stretch"))
@@ -739,6 +763,7 @@ impl Gen<'_> {
                     "{pre}Rectangle {{ vertical-stretch: 1; horizontal-stretch: 1; min-height: 120px; background: Theme.bg;\n{pre}    Text {{ text: \"web: {id}\"; color: Theme.muted; }}\n{pre}}}\n"
                 )
             }
+            "widgets" => self.widgets(n, scope, ind),
             _ => format!(
                 "{pre}Text {{ text: {}; color: Theme.danger; }}\n",
                 lit(&n.kind)
@@ -802,6 +827,93 @@ impl Gen<'_> {
         } else {
             format!("{pre}{lay}\n")
         }
+    }
+
+    /// La griglia dei widget: ogni widget ospitato in un riquadro che il runtime posiziona
+    /// (colonna, larghezza, riga in proporzione e pixel), visibile solo se nella lista
+    fn widgets(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let p = self.p.clone();
+        let var = n.str("as").unwrap_or("w").to_string();
+        let k = self.list_scope(n, scope, n.str("items").unwrap_or(""), &var);
+        // la lista non si disegna: serve al runtime per le variabili dei pulsanti
+        let _ = self.slot(scope, Expr::Items(k));
+        let on_list = |a: Option<Action>, plan: &mut Plan| {
+            a.map(|a| {
+                plan.actions.push((a, k));
+                plan.actions.len() - 1
+            })
+        };
+        let resize = on_list(n.action("resize"), &mut self.plan);
+        let remove = on_list(n.action("remove"), &mut self.plan);
+        let empty = self.text_field(n, "empty", scope);
+        let hosted: Vec<(String, String, String, String, String)> = self
+            .hosted
+            .iter()
+            .map(|h| {
+                (
+                    h.key.clone(),
+                    h.prefix.clone(),
+                    h.code.clone(),
+                    h.title.clone(),
+                    h.icon.clone(),
+                )
+            })
+            .collect();
+        self.props.push_str("    in property <float> wh;\n    in property <int> wn;\n");
+        let mut frames = String::new();
+        for (j, (_, hp, code, title, icon)) in hosted.iter().enumerate() {
+            for (name, ty) in [("on", "bool"), ("x", "float"), ("w", "float"), ("y", "float"), ("h", "float"), ("pos", "int")] {
+                self.props.push_str(&format!("    in property <{ty}> w{j}-{name};\n"));
+            }
+            let open = self.act(Action::Section(code.clone()), 0);
+            let icon = if valid_icon(icon) {
+                self.static_icon(icon)
+            } else {
+                self.static_icon("layout-dashboard")
+            };
+            let button = |icon: &str, i: Option<usize>| match i {
+                Some(i) => format!(
+                    "{pre}            KButton {{ icon: Icons.{}; variant: \"plain\"; small: true; clicked => {{ {p}.act({i}, \"\\{{{p}.w{j}-pos}}\"); }} }}\n",
+                    icon_prop(icon)
+                ),
+                None => String::new(),
+            };
+            for i in ["arrow-up-right", "maximize-2", "x"] {
+                self.plan.icons.insert(i.to_string());
+            }
+            let (rb, xb) = (button("maximize-2", resize), button("x", remove));
+            frames.push_str(&format!(
+                "{pre}    if {p}.w{j}-on: Rectangle {{
+{pre}        x: {p}.w{j}-x * (parent.width + 14px); y: {p}.w{j}-y * 1px;
+{pre}        width: {p}.w{j}-w * (parent.width + 14px) - 14px; height: {p}.w{j}-h * 1px;
+{pre}        background: Theme.surface; border-radius: 8px; border-width: 1px; border-color: Theme.border; clip: true;
+{pre}        VerticalLayout {{
+{pre}            HorizontalLayout {{ padding-left: 10px; padding-right: 6px; spacing: 6px; height: 36px;
+{pre}                VerticalLayout {{ alignment: center; KIcon {{ source: {icon}; size: 15px; tint: {hp}.ext; }} }}
+{pre}                Text {{ text: {}; color: Theme.text; font-weight: 700; font-size: Theme.font-size; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }}
+{pre}                KButton {{ icon: Icons.i-arrow-up-right; variant: \"plain\"; small: true; clicked => {{ {open} }} }}
+{rb}{xb}{pre}            }}
+{pre}            Rectangle {{ height: 1px; background: Theme.border; }}
+{pre}            {hp}Section {{ vertical-stretch: 1; }}
+{pre}        }}
+{pre}    }}
+",
+                lit(title)
+            ));
+        }
+        self.plan.widgets = Some(WidgetsPlan {
+            scope: k,
+            var,
+            project: n.get("project").cloned(),
+            keys: hosted.iter().map(|h| h.0.clone()).collect(),
+            prefixes: hosted.iter().map(|h| h.1.clone()).collect(),
+        });
+        format!(
+            "{pre}Flickable {{ vertical-stretch: 1; horizontal-stretch: 1; viewport-width: self.width; viewport-height: max(self.height, {p}.wh * 1px);
+{pre}    if {p}.wn == 0: Text {{ text: {empty}; color: Theme.muted; font-size: Theme.font-size; }}
+{frames}{pre}}}\n"
+        )
     }
 
     fn table(&mut self, n: &Node, scope: usize, ind: usize) -> String {
@@ -950,12 +1062,22 @@ impl Gen<'_> {
 
 /// Il sorgente Slint di una sezione e il piano per il runtime. `prefix` distingue le sezioni
 /// nello stesso sorgente (global `S<n>`, componente `S<n>Section`).
-pub fn generate(ui: &Ui, prefix: &str, t: Resolve) -> (String, Plan) {
+/// Il sorgente di una sezione (o di un widget, `widget`: senza margini) e il suo piano;
+/// `hosted`: i widget che un nodo `widgets` può mostrare
+pub fn generate(
+    ui: &Ui,
+    prefix: &str,
+    t: Resolve,
+    hosted: &[Hosted],
+    widget: bool,
+) -> (String, Plan) {
     let mut g = Gen {
         p: prefix.to_string(),
         plan: Plan::default(),
         n: 0,
         t,
+        hosted,
+        props: String::new(),
     };
     g.plan.scopes.push(Scope {
         parent: None,
@@ -1049,12 +1171,16 @@ pub fn generate(ui: &Ui, prefix: &str, t: Resolve) -> (String, Plan) {
     }}
 "
         ),
-        None => format!("    VerticalLayout {{ padding: 16px;\n{main}    }}\n"),
+        None => format!(
+            "    VerticalLayout {{ padding: {};\n{main}    }}\n",
+            if widget { "10px" } else { "16px" }
+        ),
     };
+    let extra = g.props.clone();
     let src = format!(
         "{structs}
 export global {prefix} {{
-{props}    in property <color> ext: Theme.accent;
+{props}{extra}    in property <color> ext: Theme.accent;
     in property <string> dialog;
     callback act(int, string);
     callback pick(int, int);

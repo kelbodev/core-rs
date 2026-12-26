@@ -333,13 +333,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut sources = String::new();
     let mut problems = vec![];
     if let Ok(k) = &kelbo {
+        // prima i widget descritti (widgets[].ui) delle estensioni attive: le sezioni che li
+        // ospitano (nodo `widgets`) li conoscono già
+        let mut hosted = vec![];
+        for m in k
+            .extensions
+            .iter()
+            .filter(|m| matches!(m["state"].as_str(), Some("ok" | "warning")))
+        {
+            for w in m["widgets"].as_array().into_iter().flatten() {
+                if !w["ui"].is_string() {
+                    continue;
+                }
+                let prefix = format!("W{}", hosted.len() + 1);
+                match native::load(&base, m, &k.lang, &k.catalog, &prefix, &[], Some(w)) {
+                    Ok((sec, src)) => {
+                        sources.push_str(&src);
+                        hosted.push(section::codegen::Hosted {
+                            key: sec.widget.clone().unwrap_or_default(),
+                            prefix,
+                            code: sec.code.clone(),
+                            title: pick(&w["title"], &k.lang),
+                            icon: m["icon"].as_str().unwrap_or("").to_string(),
+                        });
+                        sections.push(sec);
+                    }
+                    Err(e) => problems.push(format!(
+                        "{}:{}: {e}",
+                        m["code"].as_str().unwrap_or("?"),
+                        w["id"].as_str().unwrap_or("?")
+                    )),
+                }
+            }
+        }
         for m in k
             .sections()
             .into_iter()
             .filter(|m| m["frontend"]["ui"].is_string())
         {
             let prefix = format!("S{}", sections.len() + 1);
-            match native::load(&base, m, &k.lang, &k.catalog, &prefix) {
+            match native::load(&base, m, &k.lang, &k.catalog, &prefix, &hosted, None) {
                 Ok((sec, src)) => {
                     sources.push_str(&src);
                     sections.push(sec);
@@ -369,6 +402,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let places: String = sections
         .iter()
+        .filter(|s| s.widget.is_none())
         .map(|s| {
             format!(
                 "                if root.active == {}: {}Section {{ width: parent.width; height: parent.height; }}\n",
@@ -410,7 +444,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    let native_codes: Rc<Vec<String>> = Rc::new(sections.iter().map(|s| s.code.clone()).collect());
+    let native_codes: Rc<Vec<String>> = Rc::new(
+        sections
+            .iter()
+            .filter(|s| s.widget.is_none())
+            .map(|s| s.code.clone())
+            .collect(),
+    );
     if let Some(k) = &kelbo {
         fill(&ui, k);
         if let Some(first) = k

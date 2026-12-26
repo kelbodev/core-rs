@@ -3,7 +3,7 @@
 //! Slint, domande e toast della shell.
 
 use crate::icons::Sprite;
-use crate::section::codegen;
+use crate::section::codegen::{self, Hosted};
 use crate::section::{Section, resolve};
 use kelbo_ui_model::{Action, Call, Confirm, Context};
 use serde_json::{Map, Value, json};
@@ -57,16 +57,22 @@ fn http(method: &str, url: &str, body: Option<Value>) -> Result<(u16, Value), St
     Ok((status, v))
 }
 
-/// Carica la sezione descritta di un'estensione: ui.json, cataloghi, rotte; il sorgente Slint
+/// Carica la sezione descritta di un'estensione (o un suo widget, `widget`: la voce di
+/// `widgets` del manifest): ui.json, cataloghi, rotte; il sorgente Slint
 pub fn load(
     base: &str,
     m: &Value,
     lang: &str,
     core: &Map<String, Value>,
     prefix: &str,
+    hosted: &[Hosted],
+    widget: Option<&Value>,
 ) -> Result<(Section, String), String> {
     let code = m["code"].as_str().ok_or("code")?.to_string();
-    let file = m["frontend"]["ui"].as_str().ok_or("frontend.ui")?;
+    let file = match widget {
+        Some(w) => w["ui"].as_str().ok_or("widgets.ui")?,
+        None => m["frontend"]["ui"].as_str().ok_or("frontend.ui")?,
+    };
     let get = |path: &str| -> Result<Value, String> {
         let (s, v) = http("GET", &format!("{base}{path}"), None)?;
         if s >= 400 {
@@ -94,7 +100,13 @@ pub fn load(
     }
     let (src, plan) = {
         let cat = catalog.clone();
-        codegen::generate(&ui, prefix, &move |k| resolve(&cat, k, &Map::new()))
+        codegen::generate(
+            &ui,
+            prefix,
+            &move |k| resolve(&cat, k, &Map::new()),
+            hosted,
+            widget.is_some(),
+        )
     };
     let mut state = ui.state.clone();
     for (k, v) in &plan.extra_state {
@@ -116,6 +128,7 @@ pub fn load(
             wanted: HashMap::new(),
             vars: vec![HashMap::new(); scopes],
             dialog: String::new(),
+            widget: widget.map(|w| format!("{code}/{}", w["id"].as_str().unwrap_or(""))),
         },
         src,
     ))
@@ -227,7 +240,9 @@ impl Runtime {
     }
 
     pub fn index(&self, code: &str) -> Option<usize> {
-        self.sections.iter().position(|s| s.code == code)
+        self.sections
+            .iter()
+            .position(|s| s.code == code && s.widget.is_none())
     }
 
     /// Ricalcola e scrive gli slot della sezione
@@ -243,6 +258,100 @@ impl Runtime {
             }
         }
         self.sections[idx] = sec;
+        self.host(idx);
+    }
+
+    /// I widget di una sezione che li ospita: posizioni nella griglia (4 colonne; s una, m due,
+    /// l tutte) e il progetto nello stato di quelli mostrati
+    fn host(&mut self, idx: usize) {
+        let s = &self.sections[idx];
+        let Some(plan) = &s.plan.widgets else {
+            return;
+        };
+        let mut items: Vec<(usize, Value)> = s.vars[plan.scope]
+            .iter()
+            .filter_map(|(path, vars)| Some((path.parse().ok()?, vars.get(&plan.var)?.clone())))
+            .collect();
+        items.sort_by_key(|(i, _)| *i);
+        let project = plan
+            .project
+            .as_ref()
+            .map(|p| s.eval(p, &Map::new()))
+            .unwrap_or(Value::Null);
+        const COLS: usize = 4;
+        const H: f64 = 260.0;
+        const GAP: f64 = 14.0;
+        let (mut col, mut row) = (0usize, 0usize);
+        let mut place: HashMap<String, (usize, usize, usize, usize)> = HashMap::new();
+        for (pos, item) in &items {
+            // un widget che la shell non ha (senza ui.json) non prende posto
+            let Some(key) = item["key"].as_str().filter(|k| plan.keys.iter().any(|x| x == k))
+            else {
+                continue;
+            };
+            let span = match item["size"].as_str() {
+                Some("s") => 1,
+                Some("l") => COLS,
+                _ => 2,
+            };
+            if col + span > COLS {
+                col = 0;
+                row += 1;
+            }
+            place.insert(key.to_string(), (*pos, col, span, row));
+            col += span;
+        }
+        let rows = if place.is_empty() { 0 } else { row + 1 };
+        let prefix = s.prefix.clone();
+        let mut sets: Vec<(String, SV)> = vec![
+            ("wh".into(), SV::Number(rows as f64 * (H + GAP))),
+            ("wn".into(), SV::Number(place.len() as f64)),
+        ];
+        let mut shown = vec![];
+        for (j, key) in plan.keys.iter().enumerate() {
+            let p = place.get(key);
+            sets.push((format!("w{j}-on"), SV::Bool(p.is_some())));
+            if let Some(&(pos, col, span, row)) = p {
+                sets.push((format!("w{j}-x"), SV::Number(col as f64 / COLS as f64)));
+                sets.push((format!("w{j}-w"), SV::Number(span as f64 / COLS as f64)));
+                sets.push((format!("w{j}-y"), SV::Number(row as f64 * (H + GAP))));
+                sets.push((format!("w{j}-h"), SV::Number(H)));
+                sets.push((format!("w{j}-pos"), SV::Number(pos as f64)));
+                shown.push(plan.prefixes[j].clone());
+            }
+        }
+        for (name, v) in sets {
+            let _ = self.ui.set_global_property(&prefix, &name, v);
+        }
+        // il progetto nei widget mostrati: le loro sorgenti si caricano quando cambia
+        for wp in shown {
+            let Some(w) = self.sections.iter().position(|x| x.prefix == wp) else {
+                continue;
+            };
+            if self.sections[w].state.get("project") != Some(&project) {
+                self.sections[w].state.insert("project".into(), project.clone());
+                self.refresh(w);
+                self.sync(w, None);
+            }
+        }
+    }
+
+    /// I widget mostrati da una sezione che li ospita
+    fn hosted_shown(&self, idx: usize) -> Vec<usize> {
+        let Some(plan) = &self.sections[idx].plan.widgets else {
+            return vec![];
+        };
+        plan.prefixes
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| {
+                matches!(
+                    self.ui.get_global_property(&self.sections[idx].prefix, &format!("w{j}-on")),
+                    Ok(SV::Bool(true))
+                )
+            })
+            .filter_map(|(_, p)| self.sections.iter().position(|x| &x.prefix == p))
+            .collect()
     }
 
     /// Lo stato dei campi (input, checkbox) letto dal global
@@ -312,6 +421,11 @@ impl Runtime {
     }
 
     pub fn trigger(&mut self, idx: usize, t: &str, only_listed: bool) {
+        if t == "show" || t == "refresh" {
+            for w in self.hosted_shown(idx) {
+                self.trigger(w, t, true);
+            }
+        }
         if only_listed {
             let listed = self.sections[idx]
                 .ui
@@ -337,8 +451,10 @@ impl Runtime {
             }
             return;
         }
-        if let Some(idx) = self.index(code) {
-            self.trigger(idx, &format!("event:{kind}"), true);
+        for idx in 0..self.sections.len() {
+            if self.sections[idx].code == code {
+                self.trigger(idx, &format!("event:{kind}"), true);
+            }
         }
     }
 
@@ -584,6 +700,7 @@ fn placeholder() -> Section {
         wanted: HashMap::new(),
         vars: vec![],
         dialog: String::new(),
+        widget: None,
     }
 }
 

@@ -885,7 +885,13 @@ impl Extensions {
                         .iter()
                         .map(|w| {
                             let desc = if js::truthy(w.get("description")) { w["description"].clone() } else { json!("") };
-                            json!({ "id": w["id"], "title": w["title"], "description": desc, "scope": w["scope"], "size": w["size"], "js": w["js"] })
+                            {
+                                let mut o = json!({ "id": w["id"], "title": w["title"], "description": desc, "scope": w["scope"], "size": w["size"], "js": w["js"] });
+                                if w["ui"].is_string() {
+                                    o["ui"] = w["ui"].clone();
+                                }
+                                o
+                            }
                         })
                         .collect()
                 };
@@ -1025,7 +1031,7 @@ impl Extensions {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .any(|w| is(&w["js"]))
+                    .any(|w| is(&w["js"]) || is(&w["ui"]))
                     || m["themes"]
                         .as_array()
                         .into_iter()
@@ -1045,24 +1051,34 @@ impl Extensions {
 /// La sezione descritta (`frontend.ui`): ui.json controllato con il manifest e il catalogo
 /// italiano dell'estensione; un ui.json sbagliato rende l'estensione non valida, con i motivi
 fn described(dir: &std::path::Path, folder: &str, m: Value) -> Result<Value, String> {
-    let Some(file) = m.pointer("/frontend/ui").and_then(Value::as_str) else {
-        return Ok(m);
-    };
-    let text =
-        std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{folder}/{file}: {e}"))?;
     let it = std::fs::read_to_string(dir.join("i18n/it.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .unwrap_or(Value::Null);
     let ctx = kelbo_ui_model::Context::from_manifest(&m, &it);
-    kelbo_ui_model::load(&text, &ctx).map_err(|problems| {
-        let list: Vec<String> = problems
-            .iter()
-            .take(8)
-            .map(|p| format!("{}: {}", p.at, p.what))
-            .collect();
-        format!("{folder}/{file}: {}", list.join("; "))
-    })?;
+    let check = |file: &str| -> Result<kelbo_ui_model::Ui, String> {
+        let text =
+            std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{folder}/{file}: {e}"))?;
+        kelbo_ui_model::load(&text, &ctx).map_err(|problems| {
+            let list: Vec<String> = problems
+                .iter()
+                .take(8)
+                .map(|p| format!("{}: {}", p.at, p.what))
+                .collect();
+            format!("{folder}/{file}: {}", list.join("; "))
+        })
+    };
+    if let Some(file) = m.pointer("/frontend/ui").and_then(Value::as_str) {
+        check(file)?;
+    }
+    // un widget nativo riceve il progetto nel suo stato `project`
+    for w in m["widgets"].as_array().into_iter().flatten() {
+        if let Some(file) = w["ui"].as_str()
+            && !check(file)?.state.contains_key("project")
+        {
+            return Err(format!("{folder}/{file}: state: \"project\" is missing"));
+        }
+    }
     Ok(m)
 }
 
