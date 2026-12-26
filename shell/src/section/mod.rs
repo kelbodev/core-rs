@@ -235,6 +235,13 @@ impl Section {
             Text::Key(k) => resolve(&self.catalog, k, &Map::new()),
             Text::Path(p) => raw(&self.eval(&json!(p), vars)),
             Text::Error(p) => self.error_text(&self.eval(&json!(p), vars)),
+            Text::If(cond, a, b) => {
+                if truthy(&self.eval(cond, vars)) {
+                    self.text(a, vars)
+                } else {
+                    self.text(b, vars)
+                }
+            }
             Text::WithParams { key, params } => {
                 let params = params
                     .iter()

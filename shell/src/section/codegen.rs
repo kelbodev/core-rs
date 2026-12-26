@@ -930,7 +930,14 @@ impl Gen<'_> {
             for (name, ty) in [("on", "bool"), ("x", "float"), ("w", "float"), ("y", "float"), ("h", "float"), ("pos", "int")] {
                 self.props.push_str(&format!("    in property <{ty}> w{j}-{name};\n"));
             }
-            let open = self.act(Action::Section(code.clone()), 0);
+            let open = self.act(
+                Action::Section {
+                    code: code.clone(),
+                    set: Map::new(),
+                    open: None,
+                },
+                0,
+            );
             let icon = if valid_icon(icon) {
                 self.static_icon(icon)
             } else {

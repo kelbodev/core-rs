@@ -243,3 +243,26 @@ fn campi_dai_dati_e_testo_di_un_errore() {
     assert!(problems.contains("nope"), "{problems}");
     assert!(problems.contains("text"), "{problems}");
 }
+
+#[test]
+fn testo_con_se_e_sezione_di_un_altra_estensione() {
+    let mut catalog = serde_json::Map::new();
+    catalog.insert("yes".into(), json!("sì"));
+    let ctx = Context::from_manifest(&json!({}), &serde_json::Value::Object(catalog));
+    let ui = |node: serde_json::Value| {
+        json!({ "version": 1, "state": { "on": false }, "root": node }).to_string()
+    };
+    let ok = ui(json!({ "type": "column", "children": [
+        { "type": "text", "text": { "$if": ["$state.on", "yes", ""] } },
+        { "type": "button", "label": "yes", "action": { "section": "tunnels", "open": "server", "set": { "sKey": "$state.on" } } }
+    ] }));
+    load(&ok, &ctx).unwrap_or_else(|p| panic!("{p:#?}"));
+    // i due testi si controllano; i valori di set sono percorsi validi
+    let bad = ui(json!({ "type": "column", "children": [
+        { "type": "text", "text": { "$if": ["$state.on", "yes", "nope"] } },
+        { "type": "button", "label": "yes", "action": { "section": "tunnels", "set": { "k": "$state.missing" } } }
+    ] }));
+    let problems = format!("{:?}", load(&bad, &ctx).unwrap_err());
+    assert!(problems.contains("nope"), "{problems}");
+    assert!(problems.contains("missing"), "{problems}");
+}

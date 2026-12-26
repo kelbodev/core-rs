@@ -28,7 +28,7 @@ The logic stays in the backend. A described section has no JavaScript of its own
 
 ### Values
 
-Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. `{ "error": "$data.x.error" }` is the message of an API error (`{ code, params, error }`): `errors.<name>` of the extension's catalog with the params, or the error's text. A `tone` taken from the data can also be a `#rrggbb` color (a group's color). No expressions beyond paths and two operators for conditions, `{ "$eq": [a, b] }` and `{ "$not": x }` (a text for one platform, `"visible": { "$eq": ["$data.list.platform", "win32"] }`): anything else computed comes from the backend.
+Where a component takes a value it is a literal, or a path: `$state.<name>`, `$data.<source>.<field>…`, `$row.<field>…` (inside a table row). Texts are catalog keys of the extension (`"refresh"`), or `{ "key": "count", "params": { "count": "$rows.length" } }`; `core.` keys are the core's. `{ "error": "$data.x.error" }` is the message of an API error (`{ code, params, error }`): `errors.<name>` of the extension's catalog with the params, or the error's text. `{ "$if": [condition, text, text] }` is one of two texts (`""` is the empty text). A `tone` taken from the data can also be a `#rrggbb` color (a group's color). No expressions beyond paths and two operators for conditions, `{ "$eq": [a, b] }` and `{ "$not": x }` (a text for one platform, `"visible": { "$eq": ["$data.list.platform", "win32"] }`): anything else computed comes from the backend.
 
 ### Components
 
@@ -61,6 +61,7 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 
 - `{ "reload": "<source>" }`: load a source again.
 - `{ "call": { method, path, body } }`: call a route of the extension (`POST`, `PUT`, `DELETE`); `confirm` asks first. An error answer becomes a toast with its message, as `ctx.api` does now.
+- `{ "section": "<code>", "set": { … }, "open": "<dialog>" }`: show the section of another extension, with values for its state (the keys of its `ui.json`, computed here) and one of its dialogs open: Kubernetes opens the Tunnel section's server dialog filled for a port-forward.
 - What the interface shows after a call is decided by the extension's backend: the answer of the route may carry `"ui"`, `{ "toast": { "text", "detail", "kind" }, "reload": ["list"], "confirm": { … }, "then": { method, path, body } }`. Texts are keys of the extension's catalog with their values already filled (`{ "key": "stopped.signal", "params": { "port": "18081" } }`), drawn in the user's language; `confirm` is the same as in `ui.json` and `then` the call it makes when confirmed (a route of the extension, checked like `ui.json`). Without `ui` every source is reloaded. Ports answers `/stop` with the toast for the port freed, or, when the port is still in use, the question to force it.
 
 ## Validation

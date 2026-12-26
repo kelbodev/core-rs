@@ -561,7 +561,23 @@ impl Runtime {
                     open_url(&url);
                 }
             }
-            Action::Section(code) => (self.open_section)(code),
+            Action::Section { code, set, open } => {
+                // i valori si calcolano qui; vanno nello stato della sezione di destinazione
+                let values: Map<String, Value> = set
+                    .iter()
+                    .map(|(k, v)| (k.clone(), self.sections[idx].eval(v, &vars)))
+                    .collect();
+                if let Some(j) = self.index(&code) {
+                    let target = &mut self.sections[j];
+                    target.state.extend(values);
+                    if let Some(d) = open.filter(|d| target.ui.dialogs.contains_key(d)) {
+                        target.dialog = d;
+                    }
+                    self.refresh(j);
+                    self.sync(j, None);
+                }
+                (self.open_section)(code)
+            }
             Action::Core(panel) => (self.open_section)(format!("\u{1}{panel}")),
             Action::Web { .. } => {}
             Action::Do(list) => {

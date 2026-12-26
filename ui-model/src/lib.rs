@@ -68,6 +68,8 @@ pub enum Text {
     /// `{ "error": "$path" }`: un errore delle API (`{ code, params, error }`) con il messaggio
     /// del catalogo (`errors.<nome>`), o il testo che porta
     Error(String),
+    /// `{ "$if": [condizione, testo, testo] }`: uno dei due testi secondo la condizione
+    If(Value, Box<Text>, Box<Text>),
 }
 
 impl Text {
@@ -75,6 +77,16 @@ impl Text {
         match v {
             Value::String(s) if s.starts_with('$') => Some(Text::Path(s.clone())),
             Value::String(s) => Some(Text::Key(s.clone())),
+            Value::Object(m) if m.contains_key("$if") => {
+                let l = m["$if"]
+                    .as_array()
+                    .filter(|l| l.len() == 3 && m.len() == 1)?;
+                Some(Text::If(
+                    l[0].clone(),
+                    Box::new(Text::parse(&l[1])?),
+                    Box::new(Text::parse(&l[2])?),
+                ))
+            }
             Value::Object(m) if m.contains_key("error") => {
                 let p = m["error"].as_str()?;
                 (m.len() == 1 && p.starts_with('$')).then(|| Text::Error(p.to_string()))
@@ -190,8 +202,13 @@ pub enum Action {
         id: String,
         message: Value,
     },
-    /// apre la sezione di un'altra estensione (`{ "section": "git" }`)
-    Section(String),
+    /// apre la sezione di un'altra estensione (`{ "section": "git" }`), con valori del suo stato
+    /// (`set`, le chiavi sono quelle del suo ui.json) e uno dei suoi dialoghi (`open`)
+    Section {
+        code: String,
+        set: Map<String, Value>,
+        open: Option<String>,
+    },
     /// apre un pannello del core (`{ "core": "projects" }`: progetti, estensioni, MCP)
     Core(String),
     Do(Vec<Action>),
@@ -237,6 +254,17 @@ impl Action {
                 confirm,
             });
         }
+        if let Some(s) = m.get("section") {
+            only(&["section", "set", "open"])?;
+            return Ok(Action::Section {
+                code: s.as_str().ok_or("section: a code")?.to_string(),
+                set: obj(m.get("set"))?,
+                open: match m.get("open") {
+                    None => None,
+                    Some(o) => Some(o.as_str().ok_or("open: a dialog name")?.to_string()),
+                },
+            });
+        }
         if let Some(d) = m.get("open") {
             only(&["open", "set"])?;
             return Ok(Action::Open {
@@ -259,12 +287,6 @@ impl Action {
         if let Some(c) = m.get("link") {
             only(&["link"])?;
             return Ok(Action::Link(c.clone()));
-        }
-        if let Some(s) = m.get("section") {
-            only(&["section"])?;
-            return Ok(Action::Section(
-                s.as_str().ok_or("section: a code")?.to_string(),
-            ));
         }
         if let Some(c) = m.get("core") {
             only(&["core"])?;
@@ -1119,13 +1141,21 @@ impl Check<'_> {
     }
 
     fn text(&mut self, at: &str, t: &Text, vars: &[String]) {
+        if let Text::If(cond, a, b) = t {
+            self.value(at, cond, vars);
+            self.text(at, a, vars);
+            self.text(at, b, vars);
+            return;
+        }
         match t {
             Text::Path(p) | Text::Error(p) => self.path(at, p, vars),
             Text::Key(k) | Text::WithParams { key: k, .. } => {
-                if !k.starts_with("core.") && !self.ctx.keys.contains(k) {
+                // "" è il testo vuoto (il ramo "niente" di un $if)
+                if !k.is_empty() && !k.starts_with("core.") && !self.ctx.keys.contains(k) {
                     self.bad(at, format!("text {k:?} is not in the catalog"));
                 }
             }
+            Text::If(..) => {}
         }
         if let Text::WithParams { params, .. } = t {
             for v in params.values() {
@@ -1243,7 +1273,9 @@ impl Check<'_> {
                 }
                 self.set(at, set, vars);
             }
-            Action::Close | Action::Section(_) | Action::Core(_) => {}
+            // le chiavi sono dello stato dell'altra estensione: qui si controllano solo i valori
+            Action::Section { set, .. } => set.values().for_each(|v| self.value(at, v, vars)),
+            Action::Close | Action::Core(_) => {}
             Action::Copy(v) | Action::Link(v) => self.value(at, v, vars),
             Action::Web { message, .. } => self.value(at, message, vars),
             Action::Do(list) => list.iter().for_each(|a| self.action(at, a, vars)),
