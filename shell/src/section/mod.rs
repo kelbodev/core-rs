@@ -524,6 +524,11 @@ impl Section {
             let v = self.state.get(name).cloned().unwrap_or(Value::Null);
             let sv = if *ty == "bool" {
                 SV::Bool(truthy(&v))
+            } else if *ty == "float" {
+                SV::Number(match &v {
+                    Value::Number(n) => n.as_f64().unwrap_or(0.0),
+                    v => raw(v).parse().unwrap_or(0.0),
+                })
             } else {
                 SV::String(raw(&v).into())
             };

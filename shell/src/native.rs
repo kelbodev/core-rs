@@ -394,6 +394,9 @@ impl Runtime {
             {
                 let j = match v {
                     SV::Bool(b) => json!(b),
+                    // un cursore: intero quando lo è (passi di 1)
+                    SV::Number(n) if n.fract() == 0.0 => json!(n as i64),
+                    SV::Number(n) => json!(n),
                     SV::String(x) => {
                         // un numero nello stato iniziale resta un numero se lo si scrive come tale
                         let was_num = s.ui.state.get(name).is_some_and(Value::is_number);

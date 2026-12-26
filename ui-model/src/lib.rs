@@ -659,6 +659,31 @@ pub const SCHEMA: &[(&str, bool, Fields)] = &[
         ],
     ),
     (
+        "swatch",
+        false,
+        &[
+            ("color", F::Value),
+            ("text", F::Text),
+            ("textColor", F::Value),
+            ("selected", F::Value),
+            ("action", F::Action),
+        ],
+    ),
+    (
+        "slider",
+        false,
+        &[
+            ("bind", F::Bind),
+            ("min", F::Num),
+            ("max", F::Num),
+            ("step", F::Num),
+            ("track", F::One(&["plain", "hue", "gradient"])),
+            ("from", F::Value),
+            ("to", F::Value),
+            ("change", F::Action),
+        ],
+    ),
+    (
         "item",
         false,
         &[

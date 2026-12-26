@@ -309,6 +309,95 @@ export component KItem inherits Rectangle {
     }
 }
 
+/// Un campione di colore, con un testo dentro; cliccabile se ha un'azione
+export component KSwatch inherits Rectangle {
+    in property <color> fill;
+    in property <string> text;
+    in property <color> ink: Theme.text;
+    in property <bool> selected;
+    in property <bool> clickable;
+    callback clicked;
+    min-width: 24px;
+    min-height: 24px;
+    preferred-width: 28px;
+    preferred-height: 28px;
+    border-radius: 6px;
+    background: root.fill;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.text : Theme.border;
+    if root.text != "": Text {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+        text: root.text;
+        color: root.ink;
+        font-size: Theme.font-size - 1px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.clickable: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Un cursore su un numero dello stato: traccia semplice, della tinta (0–360) o fra due colori
+export component KSlider inherits Rectangle {
+    in-out property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <int> kind: 0;
+    in property <color> from;
+    in property <color> to;
+    in property <color> ext: Theme.accent;
+    callback changed;
+    callback released;
+    property <float> frac: clamp((root.value - root.minimum) / max(0.0001, root.maximum - root.minimum), 0, 1);
+    height: 22px;
+    min-width: 80px;
+    horizontal-stretch: 1;
+    function set(px: length) {
+        root.value = clamp(round(((px - 8px) / max(1px, root.width - 16px)) * (root.maximum - root.minimum) / root.step) * root.step + root.minimum, root.minimum, root.maximum);
+        root.changed();
+    }
+    Rectangle {
+        y: (parent.height - 10px) / 2;
+        height: 10px;
+        border-radius: 5px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: root.kind == 1 ? @linear-gradient(90deg, #ff0000 0%, #ffff00 16.7%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.7%, #ff00ff 83.3%, #ff0000 100%) : root.kind == 2 ? @linear-gradient(90deg, root.from 0%, root.to 100%) : Theme.surface2;
+    }
+    if root.kind == 0: Rectangle {
+        x: 0;
+        y: (parent.height - 10px) / 2;
+        height: 10px;
+        width: 8px + (parent.width - 16px) * root.frac;
+        border-radius: 5px;
+        background: root.ext;
+    }
+    Rectangle {
+        x: (parent.width - 16px) * root.frac;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+        border-width: 2px;
+        border-color: #00000080;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.set(self.mouse-x); }
+            if (e.kind == PointerEventKind.up) { root.released(); }
+        }
+        moved => { if (self.pressed) { root.set(self.mouse-x); } }
+    }
+}
+
 export component KCard inherits Rectangle {
     in property <string> title;
     in property <color> tint: Theme.border;

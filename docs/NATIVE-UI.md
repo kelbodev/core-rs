@@ -49,6 +49,8 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `card` | `title`, `actions` (a node beside the title), `gap`, `children`, `tone` (a fixed border tone), `color` (from the data: `#rrggbb` or a tone; border and a tinted background, like a sticky note) |
 | `each` | `items` (path to a list), `as`, `children` (repeated for each item), `direction` (`column`, `row`, `wrap`: the items go to the next line when they do not fit, aligned to the left), `gap`, `empty`, `scroll` |
 | `progress` | `value` (0..1), `tone`; in a row it takes the free width and is centered vertically |
+| `swatch` | `color` (`#rrggbb` or a tone, from the data), `text` (inside), `textColor`, `selected` (a ring), `action` (clickable) |
+| `slider` | `bind` (a number of the state), `min`, `max`, `step`, `track` (`plain`, `hue`: the hue wheel 0–360, `gradient`: from `from` to `to`, colors from the data), `change` (action when released) |
 | `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
 
 A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.

@@ -775,6 +775,50 @@ impl Gen<'_> {
                     "{pre}VerticalLayout {{\n{pre}  HorizontalLayout {{ height: 40px; padding-left: 14px; padding-right: 10px; spacing: 6px;\n{pre}    Text {{ text: {t}; color: {p}.ext; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }}\n{actions}{pre}  }}\n{pre}  Rectangle {{ height: 1px; background: Theme.border; }}\n{pre}}}\n"
                 )
             }
+            "swatch" => {
+                let color = self.tone(n.get("color"), scope);
+                let text = self.text_field(n, "text", scope);
+                let ink = match n.get("textColor") {
+                    Some(_) => self.tone(n.get("textColor"), scope),
+                    None => "Theme.text".into(),
+                };
+                let selected = match n.get("selected") {
+                    Some(v) => self.slot(scope, Expr::Bool(v.clone())),
+                    None => "false".into(),
+                };
+                let (click, can) = match n.action("action") {
+                    Some(a) => (self.act(a, scope), "true"),
+                    None => (String::new(), "false"),
+                };
+                format!(
+                    "{pre}KSwatch {{ fill: {color}; text: {text}; ink: {ink}; selected: {selected}; clickable: {can}; clicked => {{ {click} }} }}\n"
+                )
+            }
+            "slider" => {
+                let bind = self.bind(n.str("bind").unwrap_or(""), "float");
+                let num = |k: &str, d: f64| n.get(k).and_then(Value::as_f64).unwrap_or(d);
+                let (min, max, step) = (num("min", 0.0), num("max", 100.0), num("step", 1.0));
+                let kind = match n.str("track") {
+                    Some("hue") => 1,
+                    Some("gradient") => 2,
+                    _ => 0,
+                };
+                let from = match n.get("from") {
+                    Some(_) => self.tone(n.get("from"), scope),
+                    None => "transparent".into(),
+                };
+                let to = match n.get("to") {
+                    Some(_) => self.tone(n.get("to"), scope),
+                    None => format!("{p}.ext"),
+                };
+                let change = match n.action("change") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}KSlider {{ value <=> {bind}; minimum: {min}; maximum: {max}; step: {step}; kind: {kind}; from: {from}; to: {to}; ext: {p}.ext; changed => {{ {p}.changed(); }} released => {{ {change} }} }}\n"
+                )
+            }
             "item" => {
                 let title = self.text_field(n, "title", scope);
                 let sub = self.text_field(n, "subtitle", scope);
