@@ -1822,6 +1822,9 @@ dependencies = [
 name = "kelbo-window"
 version = "3.0.0-alpha.6"
 dependencies = [
+ "block2",
+ "objc2",
+ "objc2-foundation",
  "png",
  "tao",
  "tempfile",

@@ -73,6 +73,8 @@ window.I18n = (() => {
     const info = languages.find(l => l.tag === lang);
     document.documentElement.lang = lang;
     document.documentElement.dir = info?.dir || 'ltr';
+    // finestra di Kelbo: i testi dei pulsanti di alert/confirm/prompt (macOS li disegna da sé)
+    try { window.ipc?.postMessage(['kelbo-dialog', t('core.action.confirm'), t('core.action.cancel'), t('core.action.close')].join('\n')); } catch { /* nel browser non c'è */ }
   }
 
   // exts: [{ code, i18n: [tag…] }] dalle estensioni attive

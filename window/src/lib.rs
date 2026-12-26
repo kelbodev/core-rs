@@ -2,6 +2,9 @@
 //! Windows, WebKitGTK su Linux) tramite wry/tao, senza aprire un browser. La pagina è la stessa
 //! servita su `http://127.0.0.1:<porta>/`: link esterni e download vanno al sistema.
 
+#[cfg(target_os = "macos")]
+mod dialogs_macos;
+
 use std::path::{Path, PathBuf};
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
@@ -231,6 +234,8 @@ fn open(
             true
         });
 
+    // testi dei pulsanti di alert/confirm/prompt dalla pagina (solo macOS li usa)
+    let builder = builder.with_ipc_handler(|req| dialog_labels(req.body()));
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let webview = builder.build(&window);
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -247,6 +252,11 @@ fn open(
             std::process::exit(1);
         }
     };
+    #[cfg(target_os = "macos")]
+    {
+        use wry::WebViewExtMacOS;
+        dialogs_macos::install(&webview.webview());
+    }
 
     let mut on_close = Some(on_close);
     event_loop.run(move |event, _, flow| {
@@ -302,6 +312,28 @@ fn icon() -> Option<Icon> {
         _ => return None,
     };
     Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
+// "kelbo-dialog" e poi, una per riga, i testi di conferma, annulla e chiudi
+fn parse_labels(body: &str) -> Option<[String; 3]> {
+    let mut lines = body.strip_prefix("kelbo-dialog\n")?.split('\n');
+    let mut next = || {
+        lines
+            .next()
+            .map(|l| l.chars().take(40).collect::<String>())
+            .filter(|l| !l.trim().is_empty())
+    };
+    Some([next()?, next()?, next()?])
+}
+
+fn dialog_labels(body: &str) {
+    let Some(_labels) = parse_labels(body) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    if let Ok(mut l) = dialogs_macos::LABELS.lock() {
+        *l = Some(_labels);
+    }
 }
 
 // Solo http, https e mailto, passati come argomento (mai attraverso una shell)
@@ -373,6 +405,16 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn testi_dei_dialoghi() {
+        assert_eq!(
+            super::parse_labels("kelbo-dialog\nConferma\nAnnulla\nChiudi"),
+            Some(["Conferma".into(), "Annulla".into(), "Chiudi".into()])
+        );
+        assert_eq!(super::parse_labels("altro\na\nb\nc"), None);
+        assert_eq!(super::parse_labels("kelbo-dialog\na\n\nc"), None);
+    }
+
     use super::*;
 
     #[test]
