@@ -339,7 +339,10 @@ export component KLog inherits Rectangle {
             if (root.follow) { self.viewport-y = min(0px, self.height - self.viewport-height); }
         }
         body := Text {
+            x: 0px;
+            y: 0px;
             width: parent.width;
+            height: max(self.preferred-height, fl.height);
             text: root.text;
             color: Theme.text;
             font-size: Theme.font-size - 1px;

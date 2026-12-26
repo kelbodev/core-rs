@@ -347,8 +347,10 @@ impl Gen<'_> {
         if !extra.is_empty()
             && let Some(i) = el.find('{')
         {
-            // una proprietà che l'elemento ha già (nella prima riga) non si ripete
-            let head = el[i..].lines().next().unwrap_or("").to_string();
+            // una proprietà che l'elemento ha già (prima del suo primo figlio) non si ripete
+            let rest = &el[i + 1..];
+            let head = format!(" {}", &rest[..rest.find('{').unwrap_or(rest.len())])
+                .replace('\n', " ");
             let extra: String = extra
                 .split("; ")
                 .filter(|p| !p.is_empty())
@@ -992,7 +994,10 @@ impl Gen<'_> {
         let empty = self.text_field(n, "empty", scope);
         let width = |c: &Value| match c["width"].as_f64() {
             Some(w) => format!("width: {w}px;"),
-            None => "horizontal-stretch: 1; min-width: 0px; preferred-width: 1px;".into(),
+            // limiti espliciti: quelli del contenuto (un badge, un pulsante) non decidono la
+            // larghezza, così intestazione e celle restano allineate
+            None => "horizontal-stretch: 1; min-width: 0px; preferred-width: 1px; max-width: 100000px;"
+                .into(),
         };
         let mut head = String::new();
         let mut cells = String::new();
