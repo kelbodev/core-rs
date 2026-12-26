@@ -330,6 +330,13 @@ impl Runtime {
         let Some((code, kind)) = name.split_once(':') else {
             return;
         };
+        // gli eventi del core (`core:projects-changed`) arrivano a tutte le sezioni
+        if code == "core" {
+            for idx in 0..self.sections.len() {
+                self.trigger(idx, &format!("event:core-{kind}"), true);
+            }
+            return;
+        }
         if let Some(idx) = self.index(code) {
             self.trigger(idx, &format!("event:{kind}"), true);
         }
@@ -410,6 +417,7 @@ impl Runtime {
                 }
             }
             Action::Section(code) => (self.open_section)(code),
+            Action::Core(panel) => (self.open_section)(format!("\u{1}{panel}")),
             Action::Web { .. } => {}
             Action::Do(list) => {
                 for a in list {

@@ -299,7 +299,25 @@ impl Gen<'_> {
         if !extra.is_empty()
             && let Some(i) = el.find('{')
         {
+            // una proprietà che l'elemento ha già (nella prima riga) non si ripete
+            let head = el[i..].lines().next().unwrap_or("").to_string();
+            let extra: String = extra
+                .split("; ")
+                .filter(|p| !p.is_empty())
+                .filter(|p| {
+                    let name = p.split(':').next().unwrap_or("");
+                    !head.contains(&format!(" {name}:"))
+                })
+                .map(|p| format!("{p}; "))
+                .collect();
             el.insert_str(i + 1, &format!(" {extra}"));
+            // una larghezza fissa non va con la larghezza minima
+            if extra.contains("width: ")
+                && let Some(end) = el.find('\n').or(Some(el.len()))
+            {
+                let first = el[..end].replacen(" min-width: 0px;", "", 1);
+                el.replace_range(..end, &first);
+            }
         }
         match n.get("visible") {
             Some(v) => {
@@ -482,9 +500,14 @@ impl Gen<'_> {
                     Some("end") => " horizontal-alignment: right;",
                     _ => "",
                 };
+                let style = text_style(n.str("style"));
+                let size = if style.contains("font-size") {
+                    ""
+                } else {
+                    " font-size: Theme.font-size;"
+                };
                 format!(
-                    "{pre}Text {{ text: {t}; {} font-size: Theme.font-size; vertical-alignment: center;{wrap}{ha} min-width: 0px; }}\n",
-                    text_style(n.str("style"))
+                    "{pre}Text {{ text: {t}; {style}{size} vertical-alignment: center;{wrap}{ha} min-width: 0px; }}\n"
                 )
             }
             "heading" => {

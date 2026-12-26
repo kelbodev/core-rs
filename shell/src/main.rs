@@ -443,6 +443,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let select = {
         let (weak, web) = (ui.as_weak(), web.clone());
         move |code: String| {
+            // `\u{1}<pannello>`: un pannello del core chiesto da una sezione nativa
+            if let Some(panel) = code.strip_prefix('\u{1}') {
+                if let Some((.., script)) = ACTIONS.iter().find(|a| a.0 == panel)
+                    && let Some(w) = web.borrow().as_ref()
+                {
+                    let _ = w.evaluate_script(script);
+                }
+                return;
+            }
             if !panelless.contains(&code)
                 && let Some(ui) = weak.upgrade()
             {
@@ -578,6 +587,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(code) = req.body().strip_prefix("kelbo-section\n") {
                         let _ = tx.lock().map(|t| t.send(code.to_string()));
                     }
+                    if let Some(open) = req.body().strip_prefix("kelbo-modal\n") {
+                        let _ = tx.lock().map(|t| t.send(format!("\u{1}{open}")));
+                    }
                 })
                 .build_as_child(&handle)
             {
@@ -593,6 +605,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut repaint = 0u32;
         let mut last_active = String::new();
         let mut shown: Option<bool> = None;
+        let mut modal = false;
+        let mut modal_was = false;
         let native_codes = native_codes.clone();
         follow.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             create();
@@ -602,6 +616,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let Some(ui) = weak.upgrade() else { return };
             while let Ok(code) = rx.try_recv() {
+                // un pannello del core aperto nella pagina (`\u{1}1`) o chiuso (`\u{1}0`)
+                if let Some(open) = code.strip_prefix('\u{1}') {
+                    modal = open == "1";
+                    continue;
+                }
                 let _ = ui.set_property("active", SV::String(SharedString::from(code.as_str())));
             }
             // una sezione descritta al posto della webview: nascosta, e la sezione si carica
@@ -620,13 +639,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
             }
+            let visible = !native || modal;
             if let Some(w) = web.borrow().as_ref()
-                && shown != Some(!native)
+                && shown != Some(visible)
             {
-                let _ = w.set_visible(!native);
-                shown = Some(!native);
+                let _ = w.set_visible(visible);
+                shown = Some(visible);
                 repaint = 30;
+                // chiuso il pannello, la sezione nativa riprende quello che può essere cambiato
+                if !visible && modal_was {
+                    native::with_rt(|rt| {
+                        if let Some(i) = rt.index(&active) {
+                            rt.trigger(i, "show", false);
+                        }
+                    });
+                }
             }
+            modal_was = modal;
             let b = bounds(&ui);
             let (p, s) = (
                 b.position.to_logical::<f64>(1.0),

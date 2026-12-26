@@ -6,6 +6,20 @@ window.Shell = (() => {
   // sezioni; la sezione aperta da qui (ctx.open, un link) si dice alla finestra
   const EMBED = new URLSearchParams(location.search).has('embed');
   if (EMBED) document.documentElement.classList.add('embed');
+  // nella shell nativa: la webview si mostra sopra una sezione nativa finché un pannello è aperto
+  if (EMBED) {
+    document.addEventListener('DOMContentLoaded', () => {
+      const overlay = document.getElementById('modalOverlay');
+      if (!overlay) return;
+      let open = false;
+      new MutationObserver(() => {
+        const now = overlay.classList.contains('open');
+        if (now === open) return;
+        open = now;
+        try { window.ipc?.postMessage(`kelbo-modal\n${now ? 1 : 0}`); } catch { /* fuori dalla finestra */ }
+      }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+    });
+  }
   const { esc, js, cssColor, ansiToHtml, ansiState, toast, openModal, closeModal, apiClient, formatUptime, toolNotice, contextMenu } = window.UI;
   const { t, fmt } = window.I18n;
   const pick = v => window.I18n.pick(v);

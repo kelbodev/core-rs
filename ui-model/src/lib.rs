@@ -182,6 +182,8 @@ pub enum Action {
     },
     /// apre la sezione di un'altra estensione (`{ "section": "git" }`)
     Section(String),
+    /// apre un pannello del core (`{ "core": "projects" }`: progetti, estensioni, MCP)
+    Core(String),
     Do(Vec<Action>),
 }
 
@@ -253,6 +255,13 @@ impl Action {
             return Ok(Action::Section(
                 s.as_str().ok_or("section: a code")?.to_string(),
             ));
+        }
+        if let Some(c) = m.get("core") {
+            only(&["core"])?;
+            return match c.as_str() {
+                Some(p @ ("projects" | "extensions" | "mcp")) => Ok(Action::Core(p.to_string())),
+                _ => Err("core: projects, extensions or mcp".into()),
+            };
         }
         if let Some(w) = m.get("web") {
             only(&["web"])?;
@@ -1185,7 +1194,7 @@ impl Check<'_> {
                 }
                 self.set(at, set, vars);
             }
-            Action::Close | Action::Section(_) => {}
+            Action::Close | Action::Section(_) | Action::Core(_) => {}
             Action::Copy(v) | Action::Link(v) => self.value(at, v, vars),
             Action::Web { message, .. } => self.value(at, message, vars),
             Action::Do(list) => list.iter().for_each(|a| self.action(at, a, vars)),
