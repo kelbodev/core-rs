@@ -1,6 +1,6 @@
 # Native interface — described sections (draft)
 
-Status: **draft**, branch `feature/native-ui`. Nothing here is part of the extension contract yet; the contract stays Kelbo 2's `docs/EXTENSIONS.md` until this is decided. Direction in [ARCHITECTURE.md](ARCHITECTURE.md#native-interface-direction) and ROADMAP ("After 3.0.0").
+Status: **draft**, branch `feature/native-ui`. Nothing here is part of the extension contract yet. Direction in [ARCHITECTURE.md](ARCHITECTURE.md#native-interface-direction) and ROADMAP ("After 3.0.0").
 
 ## Idea
 
@@ -8,7 +8,7 @@ An extension's section is described, not programmed: `ui.json` is a tree of comp
 
 The logic stays in the backend. A described section has no JavaScript of its own: an action calls a route, and the route answers with data and, when the interface has to react (a toast, a confirmation that retries with other values, sources to reload), with a `ui` directive. An extension in Rust or JavaScript keeps its routes as they are; only what the page did in `view.js` moves into the answers.
 
-It is a contract next to the current one: `"frontend": { "ui": "ui.json" }` in the manifest instead of `html`/`js`/`css`. An extension that keeps its web section works as today, in Kelbo 3 and in Kelbo 2.
+`"frontend": { "ui": "ui.json" }` in the manifest instead of `html`/`js`/`css`. Kelbo 3's extensions are its own (extensions-rs), separate from Kelbo 2's: each moves to a described section and drops its web page, with no version for both; the web section stays only until an extension is converted.
 
 ## `ui.json`
 
@@ -94,4 +94,3 @@ Gaps found against the JavaScript page, to settle in the contract:
 - The toolkit: native widgets and several webviews in one window on macOS, Windows and Linux (X11 and Wayland).
 - Themes for the native parts and the web blocks together; keyboard focus across them.
 - Lists that update one row at a time (events with data, not a reload).
-- What Kelbo 2 does with an extension that has only `ui.json` (today: it needs `html`/`js`; an extension may ship both).

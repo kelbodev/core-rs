@@ -4,7 +4,7 @@ The core of Kelbo rewritten in Rust. Read before changing code:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — target, what stays the same, processes
 - [docs/NODE-HOST.md](docs/NODE-HOST.md) — protocol with the Node.js process running JavaScript extensions
 - [ROADMAP.md](ROADMAP.md) — milestones and task status
-- The extension contract is `docs/EXTENSIONS.md` of Kelbo 2 (`kelbodev/kelbo`): Kelbo 3 implements it, it does not change it.
+- The extension contract started as `docs/EXTENSIONS.md` of Kelbo 2 (`kelbodev/kelbo`). The extensions are duplicated and each line goes its own way: Kelbo 2's (kelbo-extensions) stay web, Kelbo 3's (extensions-rs) need no compatibility with Kelbo 2 and move to the native interface ([docs/NATIVE-UI.md](docs/NATIVE-UI.md)) instead of carrying both. Kelbo 2 is likely to be abandoned: do not design for it.
 
 ## Working rules
 
