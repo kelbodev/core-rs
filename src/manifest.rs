@@ -691,7 +691,8 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
 /// Tipi di un'estensione ricavati dal manifest (`extensionKinds` di Kelbo 2)
 pub fn kinds(m: &Value) -> Vec<&'static str> {
-    let fe_js = js::truthy(m.pointer("/frontend/js"));
+    // una sezione web (`js`) o nativa (`ui`, descritta per la shell)
+    let fe_js = js::truthy(m.pointer("/frontend/js")) || js::truthy(m.pointer("/frontend/ui"));
     let panel_false = m.pointer("/frontend/panel") == Some(&Value::Bool(false));
     let nonempty = |k: &str| {
         m.get(k)
