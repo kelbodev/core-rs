@@ -773,5 +773,9 @@ pub fn hex_color(s: &str) -> Option<slint::Color> {
         return None;
     }
     let n = u32::from_str_radix(h, 16).ok()?;
-    Some(slint::Color::from_rgb_u8((n >> 16) as u8, (n >> 8) as u8, n as u8))
+    Some(slint::Color::from_rgb_u8(
+        (n >> 16) as u8,
+        (n >> 8) as u8,
+        n as u8,
+    ))
 }

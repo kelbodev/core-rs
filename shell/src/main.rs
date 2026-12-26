@@ -485,6 +485,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         move |code: String| {
             // `\u{1}<pannello>`: un pannello del core chiesto da una sezione nativa
             if let Some(panel) = code.strip_prefix('\u{1}') {
+                // la master password chiesta dal core; sbloccato, le sezioni native si ricaricano
+                if panel == "vault" {
+                    if let Some(w) = web.borrow().as_ref() {
+                        let _ = w.evaluate_script(
+                            "Vault.ensure().then(ok => { if (ok) window.ipc?.postMessage('kelbo-refresh\\n'); })",
+                        );
+                    }
+                    return;
+                }
                 if let Some((.., script)) = ACTIONS.iter().find(|a| a.0 == panel)
                     && let Some(w) = web.borrow().as_ref()
                 {
@@ -630,6 +639,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(open) = req.body().strip_prefix("kelbo-modal\n") {
                         let _ = tx.lock().map(|t| t.send(format!("\u{1}{open}")));
                     }
+                    if req.body().starts_with("kelbo-refresh\n") {
+                        let _ = tx.lock().map(|t| t.send("\u{2}".to_string()));
+                    }
                 })
                 .build_as_child(&handle)
             {
@@ -659,6 +671,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // un pannello del core aperto nella pagina (`\u{1}1`) o chiuso (`\u{1}0`)
                 if let Some(open) = code.strip_prefix('\u{1}') {
                     modal = open == "1";
+                    continue;
+                }
+                if code == "\u{2}" {
+                    native::with_rt(|rt| rt.refresh_all());
                     continue;
                 }
                 let _ = ui.set_property("active", SV::String(SharedString::from(code.as_str())));

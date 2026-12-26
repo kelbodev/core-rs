@@ -349,8 +349,8 @@ impl Gen<'_> {
         {
             // una proprietà che l'elemento ha già (prima del suo primo figlio) non si ripete
             let rest = &el[i + 1..];
-            let head = format!(" {}", &rest[..rest.find('{').unwrap_or(rest.len())])
-                .replace('\n', " ");
+            let head =
+                format!(" {}", &rest[..rest.find('{').unwrap_or(rest.len())]).replace('\n', " ");
             let extra: String = extra
                 .split("; ")
                 .filter(|p| !p.is_empty())
@@ -931,11 +931,20 @@ impl Gen<'_> {
                 )
             })
             .collect();
-        self.props.push_str("    in property <float> wh;\n    in property <int> wn;\n");
+        self.props
+            .push_str("    in property <float> wh;\n    in property <int> wn;\n");
         let mut frames = String::new();
         for (j, (_, hp, code, title, icon)) in hosted.iter().enumerate() {
-            for (name, ty) in [("on", "bool"), ("x", "float"), ("w", "float"), ("y", "float"), ("h", "float"), ("pos", "int")] {
-                self.props.push_str(&format!("    in property <{ty}> w{j}-{name};\n"));
+            for (name, ty) in [
+                ("on", "bool"),
+                ("x", "float"),
+                ("w", "float"),
+                ("y", "float"),
+                ("h", "float"),
+                ("pos", "int"),
+            ] {
+                self.props
+                    .push_str(&format!("    in property <{ty}> w{j}-{name};\n"));
             }
             let open = self.act(
                 Action::Section {
@@ -1010,8 +1019,10 @@ impl Gen<'_> {
             Some(w) => format!("width: {w}px;"),
             // limiti espliciti: quelli del contenuto (un badge, un pulsante) non decidono la
             // larghezza, così intestazione e celle restano allineate
-            None => "horizontal-stretch: 1; min-width: 0px; preferred-width: 1px; max-width: 100000px;"
-                .into(),
+            None => {
+                "horizontal-stretch: 1; min-width: 0px; preferred-width: 1px; max-width: 100000px;"
+                    .into()
+            }
         };
         let mut head = String::new();
         let mut cells = String::new();
@@ -1071,17 +1082,13 @@ impl Gen<'_> {
             (a, c)
         };
         let id = self.id();
-        format!(
-            "{pre}Rectangle {{
-{pre}    min-height: 120px;
-{pre}    vertical-stretch: 1;
-{pre}    border-radius: Theme.radius;
-{pre}    border-width: 1px;
-{pre}    border-color: Theme.border;
-{pre}    background: Theme.surface;
-{pre}    clip: true;
-{pre}    VerticalLayout {{
-{pre}        Rectangle {{
+        // senza intestazioni nelle colonne niente riga in testa; `fit`: alta quanto le righe
+        let headed = n.props["columns"]
+            .as_array()
+            .is_some_and(|cs| cs.iter().any(|c| c.get("header").is_some()));
+        let head = if headed {
+            format!(
+                "{pre}        Rectangle {{
 {pre}            height: 32px;
 {pre}            background: Theme.surface2;
 {pre}            HorizontalLayout {{
@@ -1091,10 +1098,36 @@ impl Gen<'_> {
 {head}{pre}            }}
 {pre}        }}
 {pre}        Rectangle {{ height: 1px; background: Theme.border; }}
-{pre}        if {rows}.length == 0: Text {{ height: 44px; text: {empty}; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }}
+"
+            )
+        } else {
+            String::new()
+        };
+        let fit = n.props.get("fit").and_then(Value::as_bool) == Some(true);
+        let size = if fit {
+            format!("{pre}    vertical-stretch: 0;\n")
+        } else {
+            format!("{pre}    min-height: 120px;\n{pre}    vertical-stretch: 1;\n")
+        };
+        let flick = if fit {
+            format!(
+                "{pre}            vertical-stretch: 0;\n{pre}            height: l{id}.preferred-height;\n"
+            )
+        } else {
+            format!("{pre}            vertical-stretch: 1;\n")
+        };
+        format!(
+            "{pre}Rectangle {{
+{size}
+{pre}    border-radius: Theme.radius;
+{pre}    border-width: 1px;
+{pre}    border-color: Theme.border;
+{pre}    background: Theme.surface;
+{pre}    clip: true;
+{pre}    VerticalLayout {{
+{head}{pre}        if {rows}.length == 0: Text {{ height: 44px; text: {empty}; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }}
 {pre}        Flickable {{
-{pre}            vertical-stretch: 1;
-{pre}            viewport-height: l{id}.preferred-height;
+{flick}{pre}            viewport-height: l{id}.preferred-height;
 {pre}            l{id} := VerticalLayout {{
 {pre}                width: parent.width;
 {pre}                alignment: start;

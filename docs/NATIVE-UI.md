@@ -44,7 +44,7 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `checkbox` | `bind`, `label` |
 | `select` | `bind`, `options: [{ value, label }]` or `options: "<path to a list>"` with `value` and `label` fields |
 | `button` | `label`, `icon`, `variant` (`ghost`, `primary`, `danger`), `action`, `visible` (path) |
-| `table` | `rows` (path to a list), `columns: [{ header?, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to) |
+| `table` | `rows` (path to a list), `columns: [{ header?, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to), `fit` (`true`: as tall as its rows instead of filling the space, for several tables one under another) |
 | `fields` | `items` (path to a list of field descriptions from the backend: `{ key, label, type: text\|number\|password\|select, options: [{ value, label }], placeholder, hint, dependsOn }`), `bind` (a state object: each field writes its value under its `key`; choosing a value empties the fields whose `dependsOn` names it). For forms decided by data, as a tunnel transport's settings |
 | `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
 
@@ -61,6 +61,7 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 
 - `{ "reload": "<source>" }`: load a source again.
 - `{ "call": { method, path, body } }`: call a route of the extension (`POST`, `PUT`, `DELETE`); `confirm` asks first. An error answer becomes a toast with its message, as `ctx.api` does now.
+- `{ "core": "<panel>" }`: a panel of the core: `projects`, `extensions`, `mcp`, or `vault`, the master password (create or unlock); once it is unlocked every native section reloads its sources (a project's encrypted prescripts, a secret behind it).
 - `{ "section": "<code>", "set": { … }, "open": "<dialog>" }`: show the section of another extension, with values for its state (the keys of its `ui.json`, computed here) and one of its dialogs open: Kubernetes opens the Tunnel section's server dialog filled for a port-forward.
 - What the interface shows after a call is decided by the extension's backend: the answer of the route may carry `"ui"`, `{ "toast": { "text", "detail", "kind" }, "reload": ["list"], "confirm": { … }, "then": { method, path, body } }`. Texts are keys of the extension's catalog with their values already filled (`{ "key": "stopped.signal", "params": { "port": "18081" } }`), drawn in the user's language; `confirm` is the same as in `ui.json` and `then` the call it makes when confirmed (a route of the extension, checked like `ui.json`). Without `ui` every source is reloaded. Ports answers `/stop` with the toast for the port freed, or, when the port is still in use, the question to force it.
 

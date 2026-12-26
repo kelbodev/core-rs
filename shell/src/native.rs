@@ -309,7 +309,9 @@ impl Runtime {
         let mut place: HashMap<String, (usize, usize, usize, usize)> = HashMap::new();
         for (pos, item) in &items {
             // un widget che la shell non ha (senza ui.json) non prende posto
-            let Some(key) = item["key"].as_str().filter(|k| plan.keys.iter().any(|x| x == k))
+            let Some(key) = item["key"]
+                .as_str()
+                .filter(|k| plan.keys.iter().any(|x| x == k))
             else {
                 continue;
             };
@@ -353,7 +355,9 @@ impl Runtime {
                 continue;
             };
             if self.sections[w].state.get("project") != Some(&project) {
-                self.sections[w].state.insert("project".into(), project.clone());
+                self.sections[w]
+                    .state
+                    .insert("project".into(), project.clone());
                 self.refresh(w);
                 self.sync(w, None);
             }
@@ -370,7 +374,8 @@ impl Runtime {
             .enumerate()
             .filter(|(j, _)| {
                 matches!(
-                    self.ui.get_global_property(&self.sections[idx].prefix, &format!("w{j}-on")),
+                    self.ui
+                        .get_global_property(&self.sections[idx].prefix, &format!("w{j}-on")),
                     Ok(SV::Bool(true))
                 )
             })
@@ -466,6 +471,13 @@ impl Runtime {
             }
         }
         self.sync(idx, Some(t));
+    }
+
+    /// Il vault sbloccato (o altro che cambia per tutti): ogni sezione ricarica le sue sorgenti
+    pub fn refresh_all(&mut self) {
+        for i in 0..self.sections.len() {
+            self.trigger(i, "refresh", true);
+        }
     }
 
     /// Un evento di Kelbo (`<codice>:<tipo>`): le sorgenti che lo aspettano si ricaricano

@@ -291,8 +291,10 @@ impl Action {
         if let Some(c) = m.get("core") {
             only(&["core"])?;
             return match c.as_str() {
-                Some(p @ ("projects" | "extensions" | "mcp")) => Ok(Action::Core(p.to_string())),
-                _ => Err("core: projects, extensions or mcp".into()),
+                Some(p @ ("projects" | "extensions" | "mcp" | "vault")) => {
+                    Ok(Action::Core(p.to_string()))
+                }
+                _ => Err("core: projects, extensions, mcp or vault".into()),
             };
         }
         if let Some(w) = m.get("web") {
@@ -652,6 +654,7 @@ pub const SCHEMA: &[(&str, bool, Fields)] = &[
             ("count", F::Bind),
             ("action", F::Action),
             ("active", F::Value),
+            ("fit", F::Bool),
         ],
     ),
     (

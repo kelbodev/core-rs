@@ -4,6 +4,7 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+- Native sections: the `{ "core": "vault" }` action asks for the master password (to create or unlock it) and, once unlocked, reloads every native section; a table without any column `header` has no header row, and `fit: true` makes it as tall as its rows (several tables one under another, like Scripts' folders).
 - The window remembers its position and size, and whether it was maximized: saved in `~/.kelbo3/window-state` when it closes (also when Kelbo stops), used when it opens; a position that is no longer on a connected screen (a monitor unplugged) is left to the system, and a missing or broken file means the default size. On Linux `kelbo` passes the file to `kelbo-window` as its second argument.
 
 ## [3.0.0-alpha.6] - 2026-12-25
