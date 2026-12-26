@@ -315,7 +315,8 @@ impl Extensions {
         let parsed = std::fs::read_to_string(dir.join("setting.json"))
             .map_err(|e| format!("{file}: {e}"))
             .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| format!("{file}: {e}")))
-            .and_then(|m| manifest::validate(&m, folder));
+            .and_then(|m| manifest::validate(&m, folder))
+            .and_then(|m| described(dir, folder, m));
         match parsed {
             Ok(m) => {
                 ext.manifest = m;
@@ -935,6 +936,10 @@ impl Extensions {
                     "order": order,
                     "dependencies": m["dependencies"],
                     "frontend": or_null("frontend"),
+                    // le rotte (metodo e percorso) per la shell nativa, che controlla ui.json
+                    "routes": m.pointer("/backend/routes").and_then(Value::as_array).map(|list| {
+                        list.iter().map(|r| json!({ "method": r["method"], "path": r["path"] })).collect::<Vec<_>>()
+                    }).unwrap_or_default(),
                     "projects": { "traits": traits },
                     "widgets": widgets,
                     "themes": themes,
@@ -1013,12 +1018,14 @@ impl Extensions {
             let is = |v: &Value| v.as_str() == Some(file);
             let fe = m.get("frontend").and_then(Value::as_object);
             usable
-                && (fe.is_some_and(|f| f.values().any(is))
-                    || m["widgets"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|w| is(&w["js"]))
+                && (fe.is_some_and(|f| {
+                    f.values()
+                        .any(|v| is(v) || v.as_array().is_some_and(|a| a.iter().any(is)))
+                }) || m["widgets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|w| is(&w["js"]))
                     || m["themes"]
                         .as_array()
                         .into_iter()
@@ -1033,6 +1040,30 @@ impl Extensions {
         // percorso già controllato da chi chiama (nessun segmento vuoto, "." o "..")
         allowed.then(|| ext.dir.join(file))
     }
+}
+
+/// La sezione descritta (`frontend.ui`): ui.json controllato con il manifest e il catalogo
+/// italiano dell'estensione; un ui.json sbagliato rende l'estensione non valida, con i motivi
+fn described(dir: &std::path::Path, folder: &str, m: Value) -> Result<Value, String> {
+    let Some(file) = m.pointer("/frontend/ui").and_then(Value::as_str) else {
+        return Ok(m);
+    };
+    let text =
+        std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{folder}/{file}: {e}"))?;
+    let it = std::fs::read_to_string(dir.join("i18n/it.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .unwrap_or(Value::Null);
+    let ctx = kelbo_ui_model::Context::from_manifest(&m, &it);
+    kelbo_ui_model::load(&text, &ctx).map_err(|problems| {
+        let list: Vec<String> = problems
+            .iter()
+            .take(8)
+            .map(|p| format!("{}: {}", p.at, p.what))
+            .collect();
+        format!("{folder}/{file}: {}", list.join("; "))
+    })?;
+    Ok(m)
 }
 
 #[cfg(test)]

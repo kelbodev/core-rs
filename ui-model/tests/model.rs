@@ -1,6 +1,6 @@
 // La sezione Porte descritta (tests/ports.ui.json) contro il manifest e il catalogo di ports:
 // si legge, e gli errori tipici vengono trovati con il punto in cui sono.
-use kelbo_ui_model::{Context, Node, load};
+use kelbo_ui_model::{Context, load};
 use serde_json::json;
 
 fn ctx() -> Context {
@@ -42,11 +42,9 @@ const PORTS: &str = include_str!("ports.ui.json");
 #[test]
 fn la_sezione_porte_si_legge() {
     let ui = load(PORTS, &ctx()).unwrap_or_else(|p| panic!("{p:#?}"));
-    let Node::Column { children, .. } = &ui.root else {
-        panic!("colonna")
-    };
-    assert_eq!(children.len(), 2);
-    assert!(matches!(children[1], Node::Table { .. }));
+    assert_eq!(ui.root.kind, "column");
+    assert_eq!(ui.root.children.len(), 2);
+    assert_eq!(ui.root.children[1].kind, "table");
 }
 
 #[test]
@@ -61,24 +59,30 @@ fn errori_con_il_punto() {
     let has = |at: &str, what: &str| got.iter().any(|(a, w)| a == at && w.contains(what));
     assert!(
         has(
-            "root.children[1].columns[6].cell",
+            "root.children[1].columns[6].cell.action",
             "POST /kill is not a route"
         ),
         "{got:#?}"
     );
     assert!(
-        has("root.children[0].children[1]", "\"other\" is not in state"),
+        has(
+            "root.children[0].children[1].bind",
+            "\"other\" is not in state"
+        ),
         "{got:#?}"
     );
     assert!(
         has(
-            "root.children[1].columns[2]",
+            "root.children[1].columns[2].header",
             "\"col.nope\" is not in the catalog"
         ),
         "{got:#?}"
     );
     assert!(
-        has("root.children[1].columns[3].cell", "bad path $state.user"),
+        has(
+            "root.children[1].columns[3].cell.value",
+            "\"user\" is not in state"
+        ),
         "{got:#?}"
     );
     assert_eq!(got.len(), 4, "{got:#?}");
@@ -112,7 +116,7 @@ fn blocchi_web_dichiarati() {
     assert!(
         load(ui, &c).unwrap_err()[0]
             .what
-            .contains("not declared in frontend.web")
+            .contains("declared in frontend.web")
     );
     c.web_files.insert("terminal.html".into());
     load(ui, &c).unwrap();
@@ -160,4 +164,46 @@ fn risposta_con_ui() {
     )
     .unwrap_err();
     assert_eq!(e.len(), 2, "{e:?}");
+}
+
+#[test]
+fn liste_annidate_dialoghi_e_parametri() {
+    let ui = json!({
+        "version": 1,
+        "state": { "sel": "", "name": "" },
+        "data": { "list": { "get": "/list" }, "one": { "get": "/item/:id", "params": { "id": "$state.sel" }, "when": "$state.sel" } },
+        "sidebar": { "type": "each", "items": "$data.list.items", "as": "it", "children": [
+            { "type": "item", "title": "$it.name", "active": { "$eq": ["$it.id", "$state.sel"] }, "action": { "set": { "sel": "$it.id" } } }
+        ] },
+        "root": { "type": "table", "rows": "$data.one.rows", "columns": [
+            { "header": "col.port", "cell": { "type": "value", "value": "$row.a" } },
+            { "each": "$data.one.files", "as": "f", "header": "$f.name", "cell": { "type": "button", "label": "stop", "action": { "open": "edit", "set": { "name": "$f.name" } } } }
+        ] },
+        "dialogs": { "edit": { "title": "stop", "body": { "type": "input", "bind": "name" }, "buttons": [
+            { "label": "stop", "variant": "primary", "action": { "call": { "method": "POST", "path": "/stop", "body": { "n": "$state.name" } } } }
+        ] } }
+    });
+    let mut c = ctx();
+    c.routes.insert(("GET".into(), "/item/:id".into()));
+    kelbo_ui_model::from_value(&ui, &c).unwrap_or_else(|p| panic!("{p:#?}"));
+    // $it fuori dalla sua lista, parametro mancante, dialogo che non c'è
+    let mut bad = ui.clone();
+    bad["root"]["columns"][0]["cell"]["value"] = json!("$it.a");
+    bad["data"]["one"]["params"] = json!({});
+    bad["dialogs"]["edit"]["buttons"][0]["action"] = json!({ "open": "nope" });
+    let e = kelbo_ui_model::from_value(&bad, &c).unwrap_err();
+    let all: Vec<String> = e.iter().map(|p| format!("{}: {}", p.at, p.what)).collect();
+    assert!(
+        all.iter().any(|w| w.contains("$it is not defined here")),
+        "{all:#?}"
+    );
+    assert!(
+        all.iter().any(|w| w.contains("missing params.id")),
+        "{all:#?}"
+    );
+    assert!(
+        all.iter().any(|w| w.contains("\"nope\" is not a dialog")),
+        "{all:#?}"
+    );
+    assert_eq!(all.len(), 3, "{all:#?}");
 }

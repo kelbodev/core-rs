@@ -1679,6 +1679,7 @@ dependencies = [
  "kelbo-ext-mock-server",
  "kelbo-ext-npm",
  "kelbo-ext-tunnels",
+ "kelbo-ui-model",
  "kelbo-window",
  "mime_guess",
  "rand 0.10.5",
@@ -1822,7 +1823,6 @@ dependencies = [
 name = "kelbo-ui-model"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
 ]
 

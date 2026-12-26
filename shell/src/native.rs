@@ -1,0 +1,657 @@
+//! Le sezioni descritte dentro la shell: caricate da Kelbo (ui.json, rotte, cataloghi),
+//! compilate insieme alla shell, e il loro ciclo: richieste in thread, risultati sul ciclo di
+//! Slint, domande e toast della shell.
+
+use crate::icons::Sprite;
+use crate::section::codegen;
+use crate::section::{Section, resolve};
+use kelbo_ui_model::{Action, Call, Confirm, Context};
+use serde_json::{Map, Value, json};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint_interpreter::{ComponentInstance, Struct, Value as SV};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::time::Duration;
+
+pub struct Runtime {
+    pub ui: ComponentInstance,
+    pub sections: Vec<Section>,
+    sprite: Sprite,
+    toast_timer: Timer,
+    /// la domanda aperta: (sezione, chiamata, domanda, variabili)
+    pending: Option<(usize, Call, Confirm, Map<String, Value>)>,
+    /// la shell apre un'altra sezione (`{ "section": … }`)
+    pub open_section: Box<dyn Fn(String)>,
+    timers: Vec<Timer>,
+}
+
+thread_local! {
+    static RT: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+}
+
+pub fn with_rt<R>(f: impl FnOnce(&mut Runtime) -> R) -> Option<R> {
+    RT.with(|r| r.try_borrow_mut().ok()?.as_mut().map(f))
+}
+
+pub fn install(rt: Runtime) {
+    RT.with(|r| *r.borrow_mut() = Some(rt));
+}
+
+pub fn uninstall() {
+    RT.with(|r| r.borrow_mut().take());
+}
+
+fn http(method: &str, url: &str, body: Option<Value>) -> Result<(u16, Value), String> {
+    let req = ureq::request(method, url).timeout(Duration::from_secs(60));
+    let res = match body {
+        Some(b) => req.send_json(b),
+        None => req.call(),
+    };
+    let res = match res {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => return Err(e.to_string()),
+    };
+    let status = res.status();
+    let v = res.into_json::<Value>().unwrap_or(Value::Null);
+    Ok((status, v))
+}
+
+/// Carica la sezione descritta di un'estensione: ui.json, cataloghi, rotte; il sorgente Slint
+pub fn load(
+    base: &str,
+    m: &Value,
+    lang: &str,
+    core: &Map<String, Value>,
+    prefix: &str,
+) -> Result<(Section, String), String> {
+    let code = m["code"].as_str().ok_or("code")?.to_string();
+    let file = m["frontend"]["ui"].as_str().ok_or("frontend.ui")?;
+    let get = |path: &str| -> Result<Value, String> {
+        let (s, v) = http("GET", &format!("{base}{path}"), None)?;
+        if s >= 400 {
+            return Err(format!("{path}: HTTP {s}"));
+        }
+        Ok(v)
+    };
+    let ui_json = get(&format!("/ext/{code}/{file}"))?;
+    let it = get(&format!("/ext/{code}/i18n/it.json")).unwrap_or(json!({}));
+    let ctx = Context::from_parts(&m["routes"], &m["frontend"]["web"], &it);
+    let ui = kelbo_ui_model::from_value(&ui_json, &ctx).map_err(|p| {
+        p.iter()
+            .map(|p| format!("{}: {}", p.at, p.what))
+            .collect::<Vec<_>>()
+            .join("\n")
+    })?;
+    let mut catalog = core.clone();
+    let ext = if lang == "it" {
+        it
+    } else {
+        get(&format!("/ext/{code}/i18n/{lang}.json")).unwrap_or(it)
+    };
+    if let Value::Object(e) = ext {
+        catalog.extend(e);
+    }
+    let (src, plan) = {
+        let cat = catalog.clone();
+        codegen::generate(&ui, prefix, &move |k| resolve(&cat, k, &Map::new()))
+    };
+    let mut state = ui.state.clone();
+    for (k, v) in &plan.extra_state {
+        state.insert(k.clone(), v.clone());
+    }
+    let scopes = plan.scopes.len();
+    Ok((
+        Section {
+            code: code.clone(),
+            prefix: prefix.to_string(),
+            ui,
+            ctx,
+            plan,
+            catalog,
+            base: format!("{base}/api/ext/{code}"),
+            lang: lang.to_string(),
+            state,
+            data: Map::new(),
+            wanted: HashMap::new(),
+            vars: vec![HashMap::new(); scopes],
+            dialog: String::new(),
+        },
+        src,
+    ))
+}
+
+impl Runtime {
+    pub fn new(
+        ui: ComponentInstance,
+        sections: Vec<Section>,
+        sprite: Sprite,
+        open_section: Box<dyn Fn(String)>,
+    ) -> Runtime {
+        Runtime {
+            ui,
+            sections,
+            sprite,
+            toast_timer: Timer::default(),
+            pending: None,
+            open_section,
+            timers: vec![],
+        }
+    }
+
+    fn icon(&mut self, name: &str) -> slint::Image {
+        self.sprite.image(name).unwrap_or_default()
+    }
+
+    /// Le icone statiche usate dalle sezioni, nel global Icons
+    pub fn fill_icons(&mut self, names: &[String]) {
+        for n in names {
+            let img = self.icon(n);
+            let _ = self
+                .ui
+                .set_global_property("Icons", &codegen::icon_prop(n), SV::Image(img));
+        }
+    }
+
+    pub fn wire(&mut self, color: &dyn Fn(&str) -> slint::Color) {
+        for (idx, s) in self.sections.iter().enumerate() {
+            let p = s.prefix.clone();
+            let _ = self
+                .ui
+                .set_global_property(&p, "ext", SV::Brush(color(&s.code).into()));
+            let _ = self.ui.set_global_callback(&p, "act", move |args| {
+                if let [SV::Number(i), SV::String(path)] = args {
+                    let (i, path) = (*i as usize, path.to_string());
+                    // dopo il callback: un'azione può cambiare le liste che l'hanno chiamata
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        with_rt(|rt| rt.act(idx, i, &path));
+                    });
+                }
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "pick", move |args| {
+                if let [SV::Number(k), SV::Number(i)] = args {
+                    let (k, i) = (*k as usize, *i as usize);
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        with_rt(|rt| rt.pick(idx, k, i));
+                    });
+                }
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "changed", move |_| {
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    with_rt(|rt| rt.changed(idx));
+                });
+                SV::Void
+            });
+            let _ = self.ui.set_global_callback(&p, "close-dialog", move |_| {
+                slint::Timer::single_shot(Duration::ZERO, move || {
+                    with_rt(|rt| {
+                        rt.sections[idx].dialog.clear();
+                        rt.refresh(idx);
+                    });
+                });
+                SV::Void
+            });
+        }
+        let _ = self.ui.set_callback("confirm-answer", |args| {
+            let choice = match args {
+                [SV::Number(n)] => *n as i32,
+                _ => -1,
+            };
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                with_rt(|rt| rt.answer(choice));
+            });
+            SV::Void
+        });
+        // le sorgenti che si ricaricano da sole ogni N secondi
+        let mut timers = vec![];
+        for (idx, s) in self.sections.iter().enumerate() {
+            let mut every: Vec<u64> =
+                s.ui.data
+                    .values()
+                    .flat_map(|d| d.reload_on.iter())
+                    .filter_map(|t| t.strip_prefix("every:")?.parse().ok())
+                    .collect();
+            every.sort();
+            every.dedup();
+            for secs in every {
+                let t = Timer::default();
+                t.start(TimerMode::Repeated, Duration::from_secs(secs), move || {
+                    with_rt(|rt| rt.trigger(idx, &format!("every:{secs}"), true));
+                });
+                timers.push(t);
+            }
+        }
+        self.timers = timers;
+    }
+
+    pub fn index(&self, code: &str) -> Option<usize> {
+        self.sections.iter().position(|s| s.code == code)
+    }
+
+    /// Ricalcola e scrive gli slot della sezione
+    pub fn refresh(&mut self, idx: usize) {
+        let mut sec = std::mem::replace(&mut self.sections[idx], placeholder());
+        let props = {
+            let sprite = &self.sprite;
+            sec.compute(&|n| sprite.image(n).unwrap_or_default())
+        };
+        for (name, v) in props {
+            if let Err(e) = self.ui.set_global_property(&sec.prefix, &name, v) {
+                eprintln!("{}.{name}: {e}", sec.prefix);
+            }
+        }
+        self.sections[idx] = sec;
+    }
+
+    /// Lo stato dei campi (input, checkbox) letto dal global
+    fn read_binds(&mut self, idx: usize) {
+        let s = &self.sections[idx];
+        let mut out = vec![];
+        for (name, _) in &s.plan.binds {
+            if let Ok(v) = self
+                .ui
+                .get_global_property(&s.prefix, &format!("st-{name}"))
+            {
+                let j = match v {
+                    SV::Bool(b) => json!(b),
+                    SV::String(x) => {
+                        // un numero nello stato iniziale resta un numero se lo si scrive come tale
+                        let was_num = s.ui.state.get(name).is_some_and(Value::is_number);
+                        match x.as_str().parse::<f64>() {
+                            Ok(n) if was_num => json!(n),
+                            _ => json!(x.as_str()),
+                        }
+                    }
+                    _ => continue,
+                };
+                out.push((name.clone(), j));
+            }
+        }
+        for (k, v) in out {
+            self.sections[idx].state.insert(k, v);
+        }
+    }
+
+    pub fn changed(&mut self, idx: usize) {
+        self.read_binds(idx);
+        self.refresh(idx);
+        self.sync(idx, None);
+    }
+
+    /// Carica le sorgenti cambiate (e quelle del trigger)
+    pub fn sync(&mut self, idx: usize, trigger: Option<&str>) {
+        for (name, url) in self.sections[idx].due(trigger) {
+            let Some(url) = url else {
+                continue;
+            };
+            std::thread::spawn(move || {
+                let r = http("GET", &url, None);
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_rt(|rt| {
+                        let s = &mut rt.sections[idx];
+                        // una risposta per un indirizzo che non serve più si scarta
+                        if s.wanted.get(&name) != Some(&Some(url)) {
+                            return;
+                        }
+                        match r {
+                            Ok((st, v)) if st < 400 => {
+                                s.data.insert(name, v);
+                                rt.refresh(idx);
+                                // i dati possono cambiare i parametri di altre sorgenti
+                                rt.sync(idx, None);
+                            }
+                            Ok((st, v)) => rt.error(st, &v),
+                            Err(e) => rt.toast(e, true),
+                        }
+                    });
+                });
+            });
+        }
+    }
+
+    pub fn trigger(&mut self, idx: usize, t: &str, only_listed: bool) {
+        if only_listed {
+            let listed = self.sections[idx]
+                .ui
+                .data
+                .values()
+                .any(|d| d.reload_on.iter().any(|x| x == t));
+            if !listed {
+                return;
+            }
+        }
+        self.sync(idx, Some(t));
+    }
+
+    /// Un evento di Kelbo (`<codice>:<tipo>`): le sorgenti che lo aspettano si ricaricano
+    pub fn event(&mut self, name: &str) {
+        let Some((code, kind)) = name.split_once(':') else {
+            return;
+        };
+        if let Some(idx) = self.index(code) {
+            self.trigger(idx, &format!("event:{kind}"), true);
+        }
+    }
+
+    fn error(&mut self, status: u16, body: &Value) {
+        let msg = body["error"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("HTTP {status}"));
+        self.toast(msg, true);
+    }
+
+    pub fn toast(&mut self, text: String, error: bool) {
+        let _ = self.ui.set_property("toast", SV::String(text.into()));
+        let _ = self.ui.set_property("toast-error", SV::Bool(error));
+        let weak = self.ui.as_weak();
+        self.toast_timer
+            .start(TimerMode::SingleShot, Duration::from_secs(4), move || {
+                if let Some(ui) = weak.upgrade() {
+                    let _ = ui.set_property("toast", SV::String(SharedString::new()));
+                }
+            });
+    }
+
+    fn act(&mut self, idx: usize, i: usize, path: &str) {
+        self.read_binds(idx);
+        if let Some((a, vars)) = self.sections[idx].action(i, path) {
+            self.run(idx, a, vars);
+        }
+    }
+
+    fn pick(&mut self, idx: usize, k: usize, i: usize) {
+        if let Some((bind, v)) = self.sections[idx].option_value(k, i) {
+            self.sections[idx].state.insert(bind, v);
+            self.refresh(idx);
+            self.sync(idx, None);
+        }
+    }
+
+    pub fn run(&mut self, idx: usize, action: Action, vars: Map<String, Value>) {
+        match action {
+            Action::Reload(list) => {
+                for name in list {
+                    self.sections[idx].wanted.remove(&name);
+                }
+                self.sync(idx, None);
+            }
+            Action::Set(m) => {
+                self.sections[idx].set(&m, &vars);
+                self.refresh(idx);
+                self.sync(idx, None);
+            }
+            Action::Open { dialog, set } => {
+                self.sections[idx].set(&set, &vars);
+                self.sections[idx].dialog = dialog;
+                self.refresh(idx);
+                self.sync(idx, None);
+            }
+            Action::Close => {
+                self.sections[idx].dialog.clear();
+                self.refresh(idx);
+            }
+            Action::Copy(v) => {
+                let text = crate::section::raw(&self.sections[idx].eval(&v, &vars));
+                match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+                    Ok(()) => {
+                        let t = self.sections[idx].t("core.copied");
+                        self.toast(t, false);
+                    }
+                    Err(e) => self.toast(e.to_string(), true),
+                }
+            }
+            Action::Link(v) => {
+                let url = crate::section::raw(&self.sections[idx].eval(&v, &vars));
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    open_url(&url);
+                }
+            }
+            Action::Section(code) => (self.open_section)(code),
+            Action::Web { .. } => {}
+            Action::Do(list) => {
+                for a in list {
+                    self.run(idx, a, vars.clone());
+                }
+            }
+            Action::Call { call, confirm } => match confirm {
+                Some(c) => self.ask(idx, *call, *c, vars),
+                None => self.call(idx, &call, vars),
+            },
+        }
+    }
+
+    fn ask(&mut self, idx: usize, call: Call, c: Confirm, vars: Map<String, Value>) {
+        let s = &self.sections[idx];
+        let (title, lines, buttons) = s.confirm_parts(&c, &vars);
+        let cancel = s.t("core.action.cancel");
+        let line = |(text, kind): (String, &str)| {
+            SV::Struct(Struct::from_iter([
+                ("text".to_string(), SV::String(text.into())),
+                ("kind".to_string(), SV::String(kind.into())),
+            ]))
+        };
+        let button = |(label, variant): (String, &str)| {
+            SV::Struct(Struct::from_iter([
+                ("label".to_string(), SV::String(label.into())),
+                ("variant".to_string(), SV::String(variant.into())),
+            ]))
+        };
+        let m = |v: Vec<SV>| SV::Model(ModelRc::new(VecModel::from(v)));
+        let _ = self
+            .ui
+            .set_property("confirm-title", SV::String(title.into()));
+        let _ = self
+            .ui
+            .set_property("confirm-lines", m(lines.into_iter().map(line).collect()));
+        let _ = self.ui.set_property(
+            "confirm-buttons",
+            m(buttons.into_iter().map(button).collect()),
+        );
+        let _ = self
+            .ui
+            .set_property("confirm-cancel", SV::String(cancel.into()));
+        let _ = self.ui.set_property("confirm-open", SV::Bool(true));
+        self.pending = Some((idx, call, c, vars));
+    }
+
+    /// La risposta alla domanda: -1 annulla, l'ultimo pulsante conferma, gli altri sono le
+    /// alternative (la stessa chiamata con i loro campi nel corpo)
+    fn answer(&mut self, choice: i32) {
+        let _ = self.ui.set_property("confirm-open", SV::Bool(false));
+        let Some((idx, mut call, c, vars)) = self.pending.take() else {
+            return;
+        };
+        let Ok(i) = usize::try_from(choice) else {
+            return;
+        };
+        if let Some(alt) = c.alternatives.get(i) {
+            for (k, v) in &alt.body {
+                call.body.insert(k.clone(), v.clone());
+            }
+        } else if i != c.alternatives.len() {
+            return;
+        }
+        self.call(idx, &call, vars);
+    }
+
+    pub fn answer_last(&mut self) {
+        let last = self
+            .pending
+            .as_ref()
+            .map(|(_, _, c, _)| c.alternatives.len() as i32);
+        if let Some(l) = last {
+            self.answer(l);
+        }
+    }
+
+    fn call(&mut self, idx: usize, call: &Call, vars: Map<String, Value>) {
+        let Some((method, url, body)) = self.sections[idx].request(call, &vars) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let r = http(&method, &url, body);
+            let _ = slint::invoke_from_event_loop(move || {
+                with_rt(|rt| match r {
+                    Ok((s, v)) => rt.answered(idx, s, v),
+                    Err(e) => rt.toast(e, true),
+                });
+            });
+        });
+    }
+
+    /// La risposta di una chiamata: errore → toast; `ui` (toast, stato, dialoghi, domanda,
+    /// sorgenti); senza `ui` si ricaricano tutte le sorgenti
+    fn answered(&mut self, idx: usize, status: u16, body: Value) {
+        if status >= 400 {
+            self.error(status, &body);
+            return;
+        }
+        let reply = match self.sections[idx].reply(&body) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("ui della risposta: {e}");
+                self.toast(e, true);
+                Default::default()
+            }
+        };
+        let none = Map::new();
+        if let Some(t) = &reply.toast {
+            let s = &self.sections[idx];
+            let mut text = s.text(&t.text, &none);
+            if let Some(d) = &t.detail {
+                text = format!("{text} · {}", s.text(d, &none));
+            }
+            self.toast(text, t.kind == "error");
+        }
+        // i valori della risposta sono già finali: niente percorsi
+        for (k, v) in &reply.set {
+            self.sections[idx].state.insert(k.clone(), v.clone());
+        }
+        if reply.close {
+            self.sections[idx].dialog.clear();
+        }
+        if let Some(d) = reply.open {
+            self.sections[idx].dialog = d;
+        }
+        let reload = reply
+            .reload
+            .unwrap_or_else(|| self.sections[idx].ui.data.keys().cloned().collect());
+        for name in reload {
+            self.sections[idx].wanted.remove(&name);
+        }
+        self.refresh(idx);
+        self.sync(idx, None);
+        if let (Some(q), Some(then)) = (reply.confirm, reply.then) {
+            self.ask(idx, then, q, Map::new());
+        }
+    }
+}
+
+fn placeholder() -> Section {
+    Section {
+        code: String::new(),
+        prefix: String::new(),
+        ui: kelbo_ui_model::Ui {
+            state: Map::new(),
+            data: Default::default(),
+            root: kelbo_ui_model::Node {
+                kind: "spacer".into(),
+                props: Map::new(),
+                children: vec![],
+                at: String::new(),
+            },
+            sidebar: None,
+            dialogs: Default::default(),
+        },
+        ctx: Context::default(),
+        plan: Default::default(),
+        catalog: Map::new(),
+        base: String::new(),
+        lang: String::new(),
+        state: Map::new(),
+        data: Map::new(),
+        wanted: HashMap::new(),
+        vars: vec![],
+        dialog: String::new(),
+    }
+}
+
+/// Apre un indirizzo nel browser del sistema
+pub fn open_url(url: &str) {
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let r = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(e) = r {
+        eprintln!("{url}: {e}");
+    }
+}
+
+/// Lo stream degli eventi di Kelbo (SSE), riga per riga, in un thread
+pub fn listen(base: String) {
+    std::thread::spawn(move || {
+        loop {
+            if let Ok(res) = ureq::get(&format!("{base}/api/core/events")).call() {
+                use std::io::BufRead;
+                let reader = std::io::BufReader::new(res.into_reader());
+                for line in reader.lines() {
+                    let Ok(line) = line else { break };
+                    let Some(data) = line.strip_prefix("data: ") else {
+                        continue;
+                    };
+                    let Ok(v) = serde_json::from_str::<Value>(data) else {
+                        continue;
+                    };
+                    if let Some(name) = v["type"].as_str().map(str::to_string) {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            with_rt(|rt| rt.event(&name));
+                        });
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+}
+
+/// Un passo di `--script` (prove e screenshot)
+pub fn script(cmd: &str, select: &dyn Fn(String)) {
+    if let Some(code) = cmd.strip_prefix("select=") {
+        select(code.to_string());
+        return;
+    }
+    with_rt(|rt| {
+        if cmd == "answer" {
+            rt.answer_last();
+        } else if let Some(rest) = cmd.strip_prefix("set=") {
+            let Some((target, value)) = rest.split_once('=') else {
+                return;
+            };
+            let Some((code, name)) = target.split_once('.') else {
+                return;
+            };
+            if let Some(i) = rt.index(code) {
+                let v = serde_json::from_str(value).unwrap_or(json!(value));
+                rt.sections[i].state.insert(name.to_string(), v);
+                rt.refresh(i);
+                rt.sync(i, None);
+            }
+        } else if let Some(rest) = cmd.strip_prefix("act=") {
+            let mut parts = rest.splitn(3, '.');
+            let (Some(code), Some(n)) = (parts.next(), parts.next()) else {
+                return;
+            };
+            let path = parts.next().unwrap_or("");
+            if let (Some(i), Ok(n)) = (rt.index(code), n.parse::<usize>()) {
+                rt.act(i, n, path);
+            }
+        }
+    });
+}

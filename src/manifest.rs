@@ -276,10 +276,18 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
     let frontend = f("frontend");
     if present(frontend) {
-        for k in ["html", "sidebar", "js", "css"] {
+        for k in ["html", "sidebar", "js", "css", "ui"] {
             if present(get(frontend, k)) && !is_file(get(frontend, k)) {
                 fail!("\"frontend.{k}\" deve essere un file nella cartella");
             }
+        }
+        // i blocchi web di una sezione descritta (docs/NATIVE-UI.md)
+        if present(get(frontend, "web"))
+            && !get(frontend, "web")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().all(|f| is_file(Some(f))))
+        {
+            fail!("\"frontend.web\" deve essere una lista di file nella cartella");
         }
         if present(get(frontend, "panel")) && !is_bool(get(frontend, "panel")) {
             fail!("\"frontend.panel\" deve essere true o false");

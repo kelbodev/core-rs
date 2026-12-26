@@ -7,6 +7,7 @@ repository = "https://github.com/kelbodev/core-rs"
 edition = "2024"
 
 [dependencies]
+kelbo-ui-model = { path = "ui-model" }
 aes-gcm = "0.11.1"
 axum = "0.8.9"
 base64 = "0.23.1"

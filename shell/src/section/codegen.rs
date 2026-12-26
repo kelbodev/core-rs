@@ -1,0 +1,1047 @@
+//! Da ui.json (già validato da kelbo-ui-model) al sorgente Slint di una sezione.
+//!
+//! Ogni valore che cambia (un testo con parametri, un percorso, una condizione, una lista) è uno
+//! *slot*: una proprietà del global della sezione (`S<n>`), o un campo della struttura delle righe
+//! di una lista (`each`, `table`), che il runtime riempie. Le liste annidate sono strutture
+//! annidate. I testi senza parametri diventano letterali dal catalogo. I pulsanti chiamano
+//! `S<n>.act(<azione>, "<indici>")`, con gli indici delle liste in cui stanno.
+
+use kelbo_ui_model::{Action, Node, Text, Ui};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
+
+pub enum Expr {
+    /// testo da mostrare (catalogo con parametri, o un valore come testo)
+    Text(Text),
+    /// un valore come testo, con il testo per il vuoto
+    Show(Value, Option<Text>),
+    Bool(Value),
+    Num(Value),
+    /// un valore come stringa grezza (un tono, un id)
+    Raw(Value),
+    Icon(Value),
+    /// le righe di una lista: l'indice del suo scope
+    Items(usize),
+    /// le etichette di una select (indice in `selects`)
+    Labels(usize),
+    /// l'etichetta della scelta attuale di una select
+    Current(usize),
+}
+
+pub struct Slot {
+    pub name: String,
+    pub expr: Expr,
+}
+
+impl Slot {
+    fn ty(&self, prefix: &str) -> String {
+        match self.expr {
+            Expr::Text(_) | Expr::Show(..) | Expr::Raw(_) | Expr::Current(_) => "string".into(),
+            Expr::Bool(_) => "bool".into(),
+            Expr::Num(_) => "float".into(),
+            Expr::Icon(_) => "image".into(),
+            Expr::Items(k) => format!("[{prefix}R{k}]"),
+            Expr::Labels(_) => "[string]".into(),
+        }
+    }
+}
+
+/// Uno scope: la sezione (0) o una lista, con le sue righe
+pub struct Scope {
+    pub parent: Option<usize>,
+    /// nome della variabile della riga (`row`, `item`, `f`)
+    pub var: String,
+    /// percorso della lista, valutato nello scope genitore
+    pub items: String,
+    pub search: Option<Value>,
+    pub filter: Vec<Value>,
+    /// proprietà dello stato che riceve il numero di righe mostrate
+    pub count: Option<String>,
+    pub slots: Vec<Slot>,
+}
+
+pub struct SelectPlan {
+    pub bind: String,
+    pub options: Value,
+}
+
+#[derive(Default)]
+pub struct Plan {
+    pub scopes: Vec<Scope>,
+    /// (azione, scope in cui sta)
+    pub actions: Vec<(Action, usize)>,
+    /// proprietà dello stato legate a un campo (input → string, checkbox → bool)
+    pub binds: Vec<(String, &'static str)>,
+    pub selects: Vec<SelectPlan>,
+    pub icons: BTreeSet<String>,
+    /// stato in più creato dal generatore (la scheda attiva di `tabs` senza `bind`)
+    pub extra_state: Map<String, Value>,
+    /// le azioni dei pulsanti dei dialoghi
+    pub dialogs: Vec<String>,
+}
+
+pub type Resolve<'a> = &'a dyn Fn(&str) -> String;
+
+struct Gen<'a> {
+    /// prefisso della sezione (`S3`): global, strutture e componente
+    p: String,
+    plan: Plan,
+    n: usize,
+    t: Resolve<'a>,
+}
+
+/// Una stringa come letterale Slint
+pub fn lit(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            '{' => o.push_str("\\{"),
+            c if (c as u32) < 0x20 => {}
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// Nome di un'icona di Lucide come proprietà del global Icons
+pub fn icon_prop(name: &str) -> String {
+    format!("i-{name}")
+}
+
+pub fn valid_icon(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn gap(g: Option<&str>) -> &'static str {
+    match g {
+        Some("none") => "0px",
+        Some("small") => "4px",
+        Some("large") => "16px",
+        _ => "10px",
+    }
+}
+
+fn pad(g: Option<&str>) -> &'static str {
+    match g {
+        Some("small") => "6px",
+        Some("medium") => "12px",
+        Some("large") => "20px",
+        _ => "0px",
+    }
+}
+
+fn align(a: Option<&str>) -> Option<&'static str> {
+    Some(match a? {
+        "start" => "start",
+        "center" => "center",
+        "end" => "end",
+        "between" => "space-between",
+        _ => "stretch",
+    })
+}
+
+fn text_style(s: Option<&str>) -> &'static str {
+    match s {
+        Some("muted") => "color: Theme.muted;",
+        Some("small") => "color: Theme.muted; font-size: Theme.font-size - 2px;",
+        Some("mono") => "color: Theme.text; font-family: Theme.mono;",
+        Some("title") | Some("strong") => "color: Theme.text; font-weight: 700;",
+        Some("heading") => "color: Theme.text; font-weight: 700; font-size: 15px;",
+        Some("badge") | Some("accent") => "color: Theme.accent;",
+        Some("success") => "color: Theme.success;",
+        Some("danger") => "color: Theme.danger;",
+        Some("warning") => "color: Theme.warning;",
+        _ => "color: Theme.text;",
+    }
+}
+
+fn variant(v: Option<&str>) -> &'static str {
+    match v {
+        Some("primary") => "primary",
+        Some("danger") => "danger",
+        Some("plain") => "plain",
+        _ => "ghost",
+    }
+}
+
+pub fn variant_of(v: Option<&str>) -> &'static str {
+    variant(v)
+}
+
+/// Componenti che si allargano in altezza: una colonna che li contiene non li allinea in alto
+fn stretchy(n: &Node) -> bool {
+    n.bool("stretch")
+        || matches!(
+            n.kind.as_str(),
+            "table" | "log" | "split" | "web" | "tabs" | "spacer" | "empty"
+        )
+        || (matches!(n.kind.as_str(), "column" | "each") && n.bool("scroll"))
+        || (n.kind == "input" && n.bool("multiline") && n.bool("stretch"))
+}
+
+impl Gen<'_> {
+    fn id(&mut self) -> usize {
+        self.n += 1;
+        self.n
+    }
+
+    /// Il riferimento Slint a uno slot di uno scope
+    fn reference(&self, scope: usize, name: &str) -> String {
+        if scope == 0 {
+            format!("{}.{name}", self.p)
+        } else {
+            format!("v{scope}.{name}")
+        }
+    }
+
+    fn slot(&mut self, scope: usize, expr: Expr) -> String {
+        let name = format!("x{}", self.id());
+        self.plan.scopes[scope].slots.push(Slot {
+            name: name.clone(),
+            expr,
+        });
+        self.reference(scope, &name)
+    }
+
+    /// Gli indici delle liste da `scope` in su, come espressione Slint (`"\{i2}/\{i5}"`)
+    fn path_expr(&self, scope: usize) -> String {
+        let mut chain = vec![];
+        let mut s = Some(scope);
+        while let Some(k) = s {
+            if k != 0 {
+                chain.push(k);
+            }
+            s = self.plan.scopes[k].parent;
+        }
+        chain.reverse();
+        if chain.is_empty() {
+            return "\"\"".into();
+        }
+        let inner: Vec<String> = chain.iter().map(|k| format!("\\{{i{k}}}")).collect();
+        format!("\"{}\"", inner.join("/"))
+    }
+
+    fn act(&mut self, a: Action, scope: usize) -> String {
+        let i = self.plan.actions.len();
+        self.plan.actions.push((a, scope));
+        format!("{}.act({i}, {});", self.p, self.path_expr(scope))
+    }
+
+    fn text(&mut self, t: &Text, scope: usize) -> String {
+        match t {
+            Text::Key(k) => lit(&(self.t)(k)),
+            _ => self.slot(scope, Expr::Text(t.clone())),
+        }
+    }
+
+    fn text_field(&mut self, n: &Node, k: &str, scope: usize) -> String {
+        match n.text(k) {
+            Some(t) => self.text(&t, scope),
+            None => lit(""),
+        }
+    }
+
+    fn static_icon(&mut self, name: &str) -> String {
+        if valid_icon(name) {
+            self.plan.icons.insert(name.to_string());
+            format!("Icons.{}", icon_prop(name))
+        } else {
+            "@image-url(\"\")".into()
+        }
+    }
+
+    fn icon_value(&mut self, v: Option<&Value>, scope: usize) -> String {
+        match v {
+            Some(Value::String(s)) if !s.starts_with('$') => self.static_icon(&s.clone()),
+            Some(v) => self.slot(scope, Expr::Icon(v.clone())),
+            None => "@image-url(\"\")".into(),
+        }
+    }
+
+    fn tone(&mut self, v: Option<&Value>, scope: usize) -> String {
+        let t = match v {
+            Some(Value::String(s)) if !s.starts_with('$') => lit(s),
+            Some(v) => self.slot(scope, Expr::Raw(v.clone())),
+            None => lit("muted"),
+        };
+        format!("Theme.tone({t}, {}.ext)", self.p)
+    }
+
+    fn bind(&mut self, name: &str, ty: &'static str) -> String {
+        if !self.plan.binds.iter().any(|(b, _)| b == name) {
+            self.plan.binds.push((name.to_string(), ty));
+        }
+        format!("{}.st-{name}", self.p)
+    }
+
+    /// Un componente: il sorgente dell'elemento (con `visible` come `if`)
+    fn node(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let mut el = self.element(n, scope, ind);
+        let mut extra = String::new();
+        if n.bool("stretch") {
+            extra.push_str("horizontal-stretch: 1; vertical-stretch: 1; ");
+        }
+        if let Some(w) = n.get("width").and_then(Value::as_f64) {
+            extra.push_str(&format!("width: {w}px; "));
+        }
+        if let Some(h) = n.get("height").and_then(Value::as_f64) {
+            extra.push_str(&format!("height: {h}px; "));
+        }
+        if !extra.is_empty()
+            && let Some(i) = el.find('{')
+        {
+            el.insert_str(i + 1, &format!(" {extra}"));
+        }
+        match n.get("visible") {
+            Some(v) => {
+                let c = self.slot(scope, Expr::Bool(v.clone()));
+                format!("{pre}if {c}: {}", el.trim_start())
+            }
+            None => el,
+        }
+    }
+
+    fn children(&mut self, list: &[Node], scope: usize, ind: usize) -> String {
+        list.iter().map(|c| self.node(c, scope, ind)).collect()
+    }
+
+    fn element(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let p = self.p.clone();
+        match n.kind.as_str() {
+            "column" | "row" | "toolbar" => {
+                let vertical = n.kind == "column";
+                let kind = if vertical {
+                    "VerticalLayout"
+                } else {
+                    "HorizontalLayout"
+                };
+                let spacing = gap(n.str("gap").or(if n.kind == "toolbar" {
+                    Some("medium")
+                } else {
+                    None
+                }));
+                let default_align = if vertical {
+                    if n.children.iter().any(stretchy) {
+                        None
+                    } else {
+                        Some("start")
+                    }
+                } else {
+                    Some("start")
+                };
+                let al = align(n.str("align")).or(default_align);
+                let al = al.map(|a| format!(" alignment: {a};")).unwrap_or_default();
+                let padding = pad(n.str("padding"));
+                let body = self.children(&n.children, scope, ind + 1);
+                if vertical && n.bool("scroll") {
+                    let id = self.id();
+                    format!(
+                        "{pre}Flickable {{ vertical-stretch: 1; viewport-height: max(self.height, l{id}.preferred-height);\n{pre}    l{id} := VerticalLayout {{ width: parent.width; spacing: {spacing}; padding: {padding}; alignment: start;\n{body}{pre}    }}\n{pre}}}\n"
+                    )
+                } else {
+                    format!(
+                        "{pre}{kind} {{ spacing: {spacing}; padding: {padding};{al}\n{body}{pre}}}\n"
+                    )
+                }
+            }
+            "split" => {
+                let vertical = n.str("direction") == Some("vertical");
+                let kind = if vertical {
+                    "VerticalLayout"
+                } else {
+                    "HorizontalLayout"
+                };
+                let sizes: Vec<f64> = n
+                    .get("sizes")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default();
+                let mut body = String::new();
+                for (i, c) in n.children.iter().enumerate() {
+                    let w = sizes.get(i).copied().unwrap_or(1.0);
+                    let inner = self.node(c, scope, ind + 2);
+                    let stretch = if vertical {
+                        "vertical-stretch"
+                    } else {
+                        "horizontal-stretch"
+                    };
+                    let min = if vertical {
+                        "min-height: 0px; preferred-height: 1px;"
+                    } else {
+                        "min-width: 0px; preferred-width: 1px;"
+                    };
+                    body.push_str(&format!(
+                        "{pre}    VerticalLayout {{ {stretch}: {w}; {min}\n{inner}{pre}    }}\n"
+                    ));
+                    if i + 1 < n.children.len() {
+                        let line = if vertical {
+                            "height: 1px;"
+                        } else {
+                            "width: 1px;"
+                        };
+                        body.push_str(&format!(
+                            "{pre}    Rectangle {{ {line} background: Theme.border; }}\n"
+                        ));
+                    }
+                }
+                format!("{pre}{kind} {{ spacing: 12px;\n{body}{pre}}}\n")
+            }
+            "tabs" => {
+                let tabs = n
+                    .get("tabs")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let bind = match n.str("bind") {
+                    Some(b) => b.to_string(),
+                    None => {
+                        let b = format!("_tabs{}", self.id());
+                        let first = tabs.first().and_then(|t| t["id"].as_str()).unwrap_or("");
+                        self.plan.extra_state.insert(b.clone(), json!(first));
+                        b
+                    }
+                };
+                let cur = self.slot(scope, Expr::Raw(json!(format!("$state.{bind}"))));
+                let mut head = String::new();
+                let mut body = String::new();
+                for t in &tabs {
+                    let id = t["id"].as_str().unwrap_or("");
+                    let label = Text::parse(&t["label"])
+                        .map(|l| self.text(&l, scope))
+                        .unwrap_or_else(|| lit(""));
+                    let badge = match t.get("badge").and_then(Text::parse) {
+                        Some(b) => self.text(&b, scope),
+                        None => lit(""),
+                    };
+                    let mut set = Map::new();
+                    set.insert(bind.clone(), json!(id));
+                    let click = self.act(Action::Set(set), scope);
+                    head.push_str(&format!(
+                        "{pre}        KTab {{ text: {label}; badge: {badge}; ext: {p}.ext; active: {cur} == {}; clicked => {{ {click} }} }}\n",
+                        lit(id)
+                    ));
+                    if let Ok(child) = kelbo_ui_model::build(&t["child"], &n.at) {
+                        let inner = self.node(&child, scope, ind + 2);
+                        body.push_str(&format!(
+                            "{pre}    if {cur} == {}: VerticalLayout {{ vertical-stretch: 1;\n{inner}{pre}    }}\n",
+                            lit(id)
+                        ));
+                    }
+                }
+                format!(
+                    "{pre}VerticalLayout {{ spacing: 12px; vertical-stretch: 1;\n{pre}    VerticalLayout {{\n{pre}      HorizontalLayout {{ alignment: start;\n{head}{pre}      }}\n{pre}      Rectangle {{ height: 1px; background: Theme.border; }}\n{pre}    }}\n{body}{pre}}}\n"
+                )
+            }
+            "card" => {
+                let title = n.text("title");
+                let tint = match n.str("tone") {
+                    Some(t) => format!("Theme.tone({}, {p}.ext).with-alpha(0.6)", lit(t)),
+                    None => "Theme.border".into(),
+                };
+                let mut head = String::new();
+                if title.is_some() || n.get("actions").is_some() {
+                    let t = self.text_field(n, "title", scope);
+                    let actions = match n.node("actions") {
+                        Some(a) => self.node(&a, scope, ind + 3),
+                        None => String::new(),
+                    };
+                    head = format!(
+                        "{pre}        HorizontalLayout {{ spacing: 8px;\n{pre}            Text {{ text: {t}; color: Theme.text; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }}\n{actions}{pre}        }}\n"
+                    );
+                }
+                let spacing = gap(n.str("gap"));
+                let body = self.children(&n.children, scope, ind + 2);
+                format!(
+                    "{pre}KCard {{ tint: {tint};\n{pre}    VerticalLayout {{ padding: 14px; spacing: {spacing};\n{head}{body}{pre}    }}\n{pre}}}\n"
+                )
+            }
+            "text" | "value" => {
+                let t = if n.kind == "text" {
+                    self.text_field(n, "text", scope)
+                } else {
+                    let v = n.get("value").cloned().unwrap_or(Value::Null);
+                    self.slot(scope, Expr::Show(v, n.text("missing")))
+                };
+                let wrap = if n.bool("wrap") {
+                    " wrap: word-wrap;"
+                } else {
+                    " overflow: elide;"
+                };
+                let ha = match n.str("align") {
+                    Some("center") => " horizontal-alignment: center;",
+                    Some("end") => " horizontal-alignment: right;",
+                    _ => "",
+                };
+                format!(
+                    "{pre}Text {{ text: {t}; {} font-size: Theme.font-size; vertical-alignment: center;{wrap}{ha} min-width: 0px; }}\n",
+                    text_style(n.str("style"))
+                )
+            }
+            "heading" => {
+                let t = self.text_field(n, "text", scope);
+                let icon = match n.str("icon") {
+                    Some(i) => {
+                        let img = self.static_icon(i);
+                        format!(
+                            "{pre}    KIcon {{ y: (parent.height - self.height) / 2; source: {img}; tint: {p}.ext; size: 18px; }}\n"
+                        )
+                    }
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}HorizontalLayout {{ spacing: 8px; alignment: start;\n{icon}{pre}    Text {{ text: {t}; color: Theme.text; font-size: 16px; font-weight: 700; vertical-alignment: center; overflow: elide; }}\n{pre}}}\n"
+                )
+            }
+            "icon" => {
+                let img = self.icon_value(n.get("icon"), scope);
+                let tint = self.tone(n.get("tone"), scope);
+                let size = n.get("size").and_then(Value::as_f64).unwrap_or(16.0);
+                format!("{pre}KIcon {{ source: {img}; tint: {tint}; size: {size}px; }}\n")
+            }
+            "badge" => {
+                let t = self.text_field(n, "text", scope);
+                let tint = self.tone(n.get("tone"), scope);
+                format!("{pre}KBadge {{ text: {t}; tint: {tint}; }}\n")
+            }
+            "dot" => {
+                let tint = self.tone(n.get("tone"), scope);
+                format!(
+                    "{pre}Rectangle {{ width: 8px; height: 8px; border-radius: 4px; background: {tint}; }}\n"
+                )
+            }
+            "input" => {
+                let bind = self.bind(n.str("bind").unwrap_or(""), "string");
+                let ph = self.text_field(n, "placeholder", scope);
+                let enter = match n.action("enter") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                let mono = n.bool("mono");
+                let field = if n.bool("multiline") {
+                    let rows = n.get("rows").and_then(Value::as_u64).unwrap_or(4);
+                    let st = if n.bool("stretch") {
+                        " vertical-stretch: 1; height: self.min-height; min-height: 80px;"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "KArea {{ placeholder: {ph}; mono: {mono}; rows: {rows};{st} text <=> {bind}; edited => {{ {p}.changed(); }} }}"
+                    )
+                } else {
+                    let pw = n.str("kind") == Some("password");
+                    format!(
+                        "KInput {{ placeholder: {ph}; password: {pw}; mono: {mono}; text <=> {bind}; edited => {{ {p}.changed(); }} accepted => {{ {enter} }} }}"
+                    )
+                };
+                match n.text("label") {
+                    Some(l) => {
+                        let l = self.text(&l, scope);
+                        format!(
+                            "{pre}VerticalLayout {{ spacing: 4px;\n{pre}    Text {{ text: {l}; color: Theme.muted; font-size: Theme.font-size - 1px; }}\n{pre}    {field}\n{pre}}}\n"
+                        )
+                    }
+                    None => format!("{pre}{field}\n"),
+                }
+            }
+            "checkbox" => {
+                let bind = self.bind(n.str("bind").unwrap_or(""), "bool");
+                let l = self.text_field(n, "label", scope);
+                let change = match n.action("change") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}KCheck {{ text: {l}; checked <=> {bind}; toggled => {{ {p}.changed(); {change} }} }}\n"
+                )
+            }
+            "select" => {
+                let k = self.plan.selects.len();
+                self.plan.selects.push(SelectPlan {
+                    bind: n.str("bind").unwrap_or("").to_string(),
+                    options: n.get("options").cloned().unwrap_or(Value::Null),
+                });
+                let labels = self.slot(scope, Expr::Labels(k));
+                let cur = self.slot(scope, Expr::Current(k));
+                let change = match n.action("change") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                let field = format!(
+                    "KSelect {{ options: {labels}; current: {cur}; picked(i) => {{ {p}.pick({k}, i); {change} }} }}"
+                );
+                match n.text("label") {
+                    Some(l) => {
+                        let l = self.text(&l, scope);
+                        format!(
+                            "{pre}VerticalLayout {{ spacing: 4px;\n{pre}    Text {{ text: {l}; color: Theme.muted; font-size: Theme.font-size - 1px; }}\n{pre}    {field}\n{pre}}}\n"
+                        )
+                    }
+                    None => format!("{pre}{field}\n"),
+                }
+            }
+            "button" => {
+                let l = self.text_field(n, "label", scope);
+                let icon = match n.str("icon") {
+                    Some(i) => self.static_icon(i),
+                    None => "@image-url(\"\")".into(),
+                };
+                let enabled = match n.get("disabled") {
+                    Some(v) => format!("!{}", self.slot(scope, Expr::Bool(v.clone()))),
+                    None => "true".into(),
+                };
+                let click = match n.action("action") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}KButton {{ text: {l}; icon: {icon}; variant: \"{}\"; small: {}; enabled: {enabled}; clicked => {{ {click} }} }}\n",
+                    variant(n.str("variant")),
+                    n.bool("small")
+                )
+            }
+            "progress" => {
+                let v = self.slot(
+                    scope,
+                    Expr::Num(n.get("value").cloned().unwrap_or(json!(0))),
+                );
+                let tint = match n.get("tone") {
+                    Some(_) => self.tone(n.get("tone"), scope),
+                    None => format!("{p}.ext"),
+                };
+                format!("{pre}KProgress {{ value: {v}; tint: {tint}; }}\n")
+            }
+            "log" => {
+                let v = n.get("value").cloned().unwrap_or(Value::Null);
+                let t = self.slot(scope, Expr::Show(v, n.text("empty")));
+                format!("{pre}KLog {{ text: {t}; follow: {}; }}\n", n.bool("follow"))
+            }
+            "empty" => {
+                let icon = match n.str("icon") {
+                    Some(i) => {
+                        let img = self.static_icon(i);
+                        format!(
+                            "{pre}    HorizontalLayout {{ alignment: center; KIcon {{ source: {img}; size: 36px; tint: Theme.muted; }} }}\n"
+                        )
+                    }
+                    None => String::new(),
+                };
+                let t = self.text_field(n, "text", scope);
+                let hint = match n.text("hint") {
+                    Some(h) => {
+                        let h = self.text(&h, scope);
+                        format!(
+                            "{pre}    Text {{ text: {h}; color: Theme.muted; font-size: Theme.font-size - 1px; horizontal-alignment: center; wrap: word-wrap; }}\n"
+                        )
+                    }
+                    None => String::new(),
+                };
+                let action = match n.node("action") {
+                    Some(a) => {
+                        let a = self.node(&a, scope, ind + 2);
+                        format!("{pre}    HorizontalLayout {{ alignment: center;\n{a}{pre}    }}\n")
+                    }
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}VerticalLayout {{ alignment: center; spacing: 10px; vertical-stretch: 1; padding: 20px;\n{icon}{pre}    Text {{ text: {t}; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }}\n{hint}{action}{pre}}}\n"
+                )
+            }
+            "divider" => format!("{pre}Rectangle {{ height: 1px; background: Theme.border; }}\n"),
+            "spacer" => {
+                format!("{pre}Rectangle {{ horizontal-stretch: 1; vertical-stretch: 1; }}\n")
+            }
+            "kv" => {
+                let l = self.text_field(n, "label", scope);
+                let v = self.text_field(n, "value", scope);
+                let mono = if n.bool("mono") {
+                    " font-family: Theme.mono;"
+                } else {
+                    ""
+                };
+                format!(
+                    "{pre}HorizontalLayout {{ spacing: 12px;\n{pre}    Text {{ text: {l}; color: Theme.muted; width: 160px; overflow: elide; }}\n{pre}    Text {{ text: {v}; color: Theme.text;{mono} horizontal-stretch: 1; wrap: word-wrap; }}\n{pre}}}\n"
+                )
+            }
+            "section-head" => {
+                let t = match n.text("title") {
+                    Some(Text::Key(k)) => lit(&(self.t)(&k).to_uppercase()),
+                    Some(t) => self.text(&t, scope),
+                    None => lit(""),
+                };
+                let actions = match n.node("actions") {
+                    Some(a) => self.node(&a, scope, ind + 2),
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}VerticalLayout {{\n{pre}  HorizontalLayout {{ height: 40px; padding-left: 14px; padding-right: 10px; spacing: 6px;\n{pre}    Text {{ text: {t}; color: {p}.ext; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }}\n{actions}{pre}  }}\n{pre}  Rectangle {{ height: 1px; background: Theme.border; }}\n{pre}}}\n"
+                )
+            }
+            "item" => {
+                let title = self.text_field(n, "title", scope);
+                let sub = self.text_field(n, "subtitle", scope);
+                let badge = self.text_field(n, "badge", scope);
+                let icon = self.icon_value(n.get("icon"), scope);
+                let tint = self.tone(n.get("tone"), scope);
+                let active = match n.get("active") {
+                    Some(v) => self.slot(scope, Expr::Bool(v.clone())),
+                    None => "false".into(),
+                };
+                let indent = match n.get("indent") {
+                    Some(v) => self.slot(scope, Expr::Num(v.clone())),
+                    None => "0".into(),
+                };
+                let click = match n.action("action") {
+                    Some(a) => self.act(a, scope),
+                    None => String::new(),
+                };
+                format!(
+                    "{pre}KItem {{ title: {title}; subtitle: {sub}; badge: {badge}; icon: {icon}; tint: {tint}; active: {active}; indent: {indent}; ext: {p}.ext; clicked => {{ {click} }} }}\n"
+                )
+            }
+            "each" => self.each(n, scope, ind),
+            "table" => self.table(n, scope, ind),
+            "web" => {
+                let id = n.str("id").unwrap_or("");
+                format!(
+                    "{pre}Rectangle {{ vertical-stretch: 1; horizontal-stretch: 1; min-height: 120px; background: Theme.bg;\n{pre}    Text {{ text: \"web: {id}\"; color: Theme.muted; }}\n{pre}}}\n"
+                )
+            }
+            _ => format!(
+                "{pre}Text {{ text: {}; color: Theme.danger; }}\n",
+                lit(&n.kind)
+            ),
+        }
+    }
+
+    /// Una nuova lista figlia di `scope`
+    fn list_scope(&mut self, n: &Node, scope: usize, items: &str, var: &str) -> usize {
+        let k = self.plan.scopes.len();
+        self.plan.scopes.push(Scope {
+            parent: Some(scope),
+            var: var.to_string(),
+            items: items.to_string(),
+            search: n.get("search").cloned(),
+            filter: n
+                .get("where")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            count: n.str("count").map(str::to_string),
+            slots: vec![],
+        });
+        k
+    }
+
+    fn each(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let var = n.str("as").unwrap_or("item").to_string();
+        let k = self.list_scope(n, scope, n.str("items").unwrap_or(""), &var);
+        let list = self.slot(scope, Expr::Items(k));
+        let row = n.str("direction") != Some("column") && n.str("direction").is_some();
+        let spacing = gap(n.str("gap").or(Some("none")));
+        let kind = if row {
+            "HorizontalLayout"
+        } else {
+            "VerticalLayout"
+        };
+        let body = if n.children.len() == 1 {
+            self.node(&n.children[0], k, ind + 2)
+        } else {
+            let inner = self.children(&n.children, k, ind + 3);
+            format!("{pre}        VerticalLayout {{ spacing: 8px;\n{inner}{pre}        }}\n")
+        };
+        let empty = match n.node("empty") {
+            Some(e) => {
+                let e = self.node(&e, scope, ind + 1);
+                format!("{pre}    if {list}.length == 0: VerticalLayout {{\n{e}{pre}    }}\n")
+            }
+            None => String::new(),
+        };
+        let lay = format!(
+            "{kind} {{ spacing: {spacing}; alignment: start;\n{empty}{pre}    for v{k}[i{k}] in {list}: VerticalLayout {{\n{body}{pre}    }}\n{pre}}}"
+        );
+        if n.bool("scroll") {
+            let id = self.id();
+            format!(
+                "{pre}Flickable {{ vertical-stretch: 1; viewport-height: max(self.height, l{id}.preferred-height);\n{pre}  l{id} := {}\n{pre}}}\n",
+                lay.replacen('{', "{ width: parent.width;", 1)
+            )
+        } else {
+            format!("{pre}{lay}\n")
+        }
+    }
+
+    fn table(&mut self, n: &Node, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        let p = self.p.clone();
+        let var = n.str("as").unwrap_or("row").to_string();
+        let cols = n
+            .get("columns")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let k = self.list_scope(n, scope, n.str("rows").unwrap_or(""), &var);
+        let rows = self.slot(scope, Expr::Items(k));
+        let empty = self.text_field(n, "empty", scope);
+        let width = |c: &Value| match c["width"].as_f64() {
+            Some(w) => format!("width: {w}px;"),
+            None => "horizontal-stretch: 1; min-width: 0px; preferred-width: 1px;".into(),
+        };
+        let mut head = String::new();
+        let mut cells = String::new();
+        for (ci, c) in cols.iter().enumerate() {
+            let w = width(c);
+            let cell =
+                kelbo_ui_model::build(&c["cell"], &format!("{}.columns[{ci}].cell", n.at)).ok();
+            if let Some(each) = c["each"].as_str() {
+                let cvar = c["as"].as_str().unwrap_or("col").to_string();
+                // intestazione: una lista nello scope della tabella; celle: una lista nella riga
+                let hk = self.list_scope(
+                    &Node {
+                        kind: "each".into(),
+                        props: Map::new(),
+                        children: vec![],
+                        at: String::new(),
+                    },
+                    scope,
+                    each,
+                    &cvar,
+                );
+                let hlist = self.slot(scope, Expr::Items(hk));
+                let h = self.header(c, hk, ind + 5);
+                head.push_str(&format!("{pre}                for v{hk}[i{hk}] in {hlist}: HorizontalLayout {{ {w}\n{h}{pre}                }}\n"));
+                let ck = self.list_scope(
+                    &Node {
+                        kind: "each".into(),
+                        props: Map::new(),
+                        children: vec![],
+                        at: String::new(),
+                    },
+                    k,
+                    each,
+                    &cvar,
+                );
+                let clist = self.slot(k, Expr::Items(ck));
+                let body = cell.map(|c| self.node(&c, ck, ind + 7)).unwrap_or_default();
+                cells.push_str(&format!("{pre}                        for v{ck}[i{ck}] in {clist}: HorizontalLayout {{ {w}\n{body}{pre}                        }}\n"));
+            } else {
+                let h = self.header(c, scope, ind + 5);
+                head.push_str(&format!(
+                    "{pre}                HorizontalLayout {{ {w}\n{h}{pre}                }}\n"
+                ));
+                let body = cell.map(|c| self.node(&c, k, ind + 7)).unwrap_or_default();
+                cells.push_str(&format!("{pre}                        HorizontalLayout {{ {w} alignment: start;\n{body}{pre}                        }}\n"));
+            }
+        }
+        let (active, click) = {
+            let a = match n.get("active") {
+                Some(v) => self.slot(k, Expr::Bool(v.clone())),
+                None => "false".into(),
+            };
+            let c = match n.action("action") {
+                Some(a) => self.act(a, k),
+                None => String::new(),
+            };
+            (a, c)
+        };
+        let id = self.id();
+        format!(
+            "{pre}Rectangle {{
+{pre}    min-height: 120px;
+{pre}    vertical-stretch: 1;
+{pre}    border-radius: Theme.radius;
+{pre}    border-width: 1px;
+{pre}    border-color: Theme.border;
+{pre}    background: Theme.surface;
+{pre}    clip: true;
+{pre}    VerticalLayout {{
+{pre}        Rectangle {{
+{pre}            height: 32px;
+{pre}            background: Theme.surface2;
+{pre}            HorizontalLayout {{
+{pre}                padding-left: 12px;
+{pre}                padding-right: 12px;
+{pre}                spacing: 10px;
+{head}{pre}            }}
+{pre}        }}
+{pre}        Rectangle {{ height: 1px; background: Theme.border; }}
+{pre}        if {rows}.length == 0: Text {{ height: 44px; text: {empty}; color: Theme.muted; horizontal-alignment: center; vertical-alignment: center; }}
+{pre}        Flickable {{
+{pre}            vertical-stretch: 1;
+{pre}            viewport-height: l{id}.preferred-height;
+{pre}            l{id} := VerticalLayout {{
+{pre}                width: parent.width;
+{pre}                alignment: start;
+{pre}                for v{k}[i{k}] in {rows}: Rectangle {{
+{pre}                    min-height: 34px;
+{pre}                    background: {active} ? {p}.ext.with-alpha(0.14) : t{id}.has-hover ? Theme.hover : transparent;
+{pre}                    t{id} := TouchArea {{ clicked => {{ {click} }} }}
+{pre}                    Rectangle {{ y: parent.height - 1px; height: 1px; background: Theme.border.with-alpha(0.5); }}
+{pre}                    HorizontalLayout {{
+{pre}                        padding-left: 12px;
+{pre}                        padding-right: 12px;
+{pre}                        padding-top: 4px;
+{pre}                        padding-bottom: 4px;
+{pre}                        spacing: 10px;
+{cells}{pre}                    }}
+{pre}                }}
+{pre}            }}
+{pre}        }}
+{pre}    }}
+{pre}}}
+"
+        )
+    }
+
+    fn header(&mut self, c: &Value, scope: usize, ind: usize) -> String {
+        let pre = "    ".repeat(ind);
+        match c.get("header") {
+            Some(h @ Value::Object(o)) if o.contains_key("type") => {
+                match kelbo_ui_model::build(h, "header") {
+                    Ok(n) => self.node(&n, scope, ind),
+                    Err(_) => String::new(),
+                }
+            }
+            Some(h) => {
+                let t = Text::parse(h)
+                    .map(|t| self.text(&t, scope))
+                    .unwrap_or_else(|| lit(""));
+                format!(
+                    "{pre}Text {{ text: {t}; color: Theme.muted; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }}\n"
+                )
+            }
+            None => String::new(),
+        }
+    }
+}
+
+/// Il sorgente Slint di una sezione e il piano per il runtime. `prefix` distingue le sezioni
+/// nello stesso sorgente (global `S<n>`, componente `S<n>Section`).
+pub fn generate(ui: &Ui, prefix: &str, t: Resolve) -> (String, Plan) {
+    let mut g = Gen {
+        p: prefix.to_string(),
+        plan: Plan::default(),
+        n: 0,
+        t,
+    };
+    g.plan.scopes.push(Scope {
+        parent: None,
+        var: String::new(),
+        items: String::new(),
+        search: None,
+        filter: vec![],
+        count: None,
+        slots: vec![],
+    });
+    let main = g.node(&ui.root, 0, 3);
+    let side = ui.sidebar.as_ref().map(|s| g.node(s, 0, 3));
+    let mut dialogs = String::new();
+    for (name, d) in &ui.dialogs {
+        g.plan.dialogs.push(name.clone());
+        let title = g.text(&d.title, 0);
+        let body = g.node(&d.body, 0, 2);
+        let mut buttons = String::new();
+        for b in &d.buttons {
+            let label = g.text(&b.label, 0);
+            let click = g.act(b.action.clone(), 0);
+            let el = format!(
+                "KButton {{ text: {label}; variant: \"{}\"; clicked => {{ {click} }} }}",
+                variant(b.variant.as_deref())
+            );
+            match &b.visible {
+                Some(v) => {
+                    let c = g.slot(0, Expr::Bool(v.clone()));
+                    buttons.push_str(&format!("            if {c}: {el}\n"));
+                }
+                None => buttons.push_str(&format!("            {el}\n")),
+            }
+        }
+        let width = match d.size.as_str() {
+            "small" => 420,
+            "large" => 860,
+            _ => 600,
+        };
+        dialogs.push_str(&format!(
+            "    if {prefix}.dialog == {}: KDialog {{
+        title: {title};
+        box-width: {width}px;
+        close => {{ {prefix}.close-dialog(); }}
+        VerticalLayout {{ spacing: 12px;
+{body}        }}
+        HorizontalLayout {{ spacing: 8px; alignment: end;
+{buttons}        }}
+    }}
+",
+            lit(name)
+        ));
+    }
+
+    // strutture delle liste: prima le più interne
+    let mut structs = String::new();
+    for k in (1..g.plan.scopes.len()).rev() {
+        let fields: Vec<String> = g.plan.scopes[k]
+            .slots
+            .iter()
+            .map(|s| format!("{}: {}", s.name, s.ty(prefix)))
+            .collect();
+        let fields = if fields.is_empty() {
+            vec!["_: int".to_string()]
+        } else {
+            fields
+        };
+        structs.push_str(&format!(
+            "struct {prefix}R{k} {{ {} }}\n",
+            fields.join(", ")
+        ));
+    }
+    let mut props = String::new();
+    for s in &g.plan.scopes[0].slots {
+        props.push_str(&format!("    in property <{}> {};\n", s.ty(prefix), s.name));
+    }
+    for (name, ty) in &g.plan.binds {
+        props.push_str(&format!("    in-out property <{ty}> st-{name};\n"));
+    }
+    let body = match side {
+        Some(side) => format!(
+            "    HorizontalLayout {{
+        Rectangle {{
+            width: 260px;
+            background: Theme.surface;
+            VerticalLayout {{ alignment: stretch;
+{side}            }}
+            Rectangle {{ x: parent.width - 1px; width: 1px; background: Theme.border; }}
+        }}
+        VerticalLayout {{ padding: 16px; horizontal-stretch: 1;
+{main}        }}
+    }}
+"
+        ),
+        None => format!("    VerticalLayout {{ padding: 16px;\n{main}    }}\n"),
+    };
+    let src = format!(
+        "{structs}
+export global {prefix} {{
+{props}    in property <color> ext: Theme.accent;
+    in property <string> dialog;
+    callback act(int, string);
+    callback pick(int, int);
+    callback changed();
+    callback close-dialog();
+}}
+
+component {prefix}Section inherits Rectangle {{
+{body}{dialogs}}}
+"
+    );
+    (src, g.plan)
+}

@@ -1,17 +1,7 @@
+// (dopo section/lib.slint, che ha Theme e i componenti, e dopo le sezioni descritte generate)
 // Shell nativa: header (logo, azioni, schede delle sezioni), corpo (area della sezione e barra a
 // destra). I colori vengono dal tema attivo (Theme, riempito da Rust); le icone sono di Lucide,
 // bianche e colorate qui (colorize). L'area `content` è dove sta la webview o la sezione nativa.
-
-export global Theme {
-    in-out property <color> bg: #0d1117;
-    in-out property <color> surface: #161b22;
-    in-out property <color> surface2: #1c2333;
-    in-out property <color> border: #30363d;
-    in-out property <color> text: #e6edf3;
-    in-out property <color> muted: #7d8590;
-    in-out property <color> accent: #58a6ff;
-    in-out property <length> radius: 6px;
-}
 
 export struct Tab {
     code: string,
@@ -111,6 +101,15 @@ export component Shell inherits Window {
     in property <string> notice;
     callback select(string);
     callback action(string);
+    // domanda e toast delle sezioni descritte
+    in property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <[CLine]> confirm-lines;
+    in property <[CButton]> confirm-buttons;
+    in property <string> confirm-cancel;
+    callback confirm-answer(int);
+    in property <string> toast;
+    in property <bool> toast-error;
 
     // l'area della sezione, per la webview figlia (coordinate logiche nella finestra)
     out property <length> content-x: content.absolute-position.x;
@@ -155,6 +154,7 @@ export component Shell inherits Window {
         HorizontalLayout {
             content := Rectangle {
                 horizontal-stretch: 1;
+/*SECTIONS*/
                 if root.notice != "": Text {
                     text: root.notice;
                     color: Theme.muted;
@@ -185,5 +185,18 @@ export component Shell inherits Window {
                 }
             }
         }
+    }
+    if root.confirm-open: KConfirm {
+        title: root.confirm-title;
+        lines: root.confirm-lines;
+        buttons: root.confirm-buttons;
+        cancel: root.confirm-cancel;
+        answer(i) => { root.confirm-answer(i); }
+    }
+    if root.toast != "": KToast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - 20px;
+        text: root.toast;
+        error: root.toast-error;
     }
 }

@@ -7,6 +7,8 @@
 //! [--select <codice>@<secondi>] [--action <id>@<secondi>]`
 
 mod icons;
+mod native;
+mod section;
 mod theme;
 
 use serde_json::{Map, Value, json};
@@ -253,7 +255,21 @@ fn model(items: Vec<SV>) -> SV {
 
 fn fill(ui: &ComponentInstance, k: &Kelbo) {
     for name in [
-        "bg", "surface", "surface2", "border", "text", "muted", "accent",
+        "bg",
+        "surface",
+        "surface2",
+        "border",
+        "border-strong",
+        "text",
+        "muted",
+        "accent",
+        "on-accent",
+        "danger",
+        "success",
+        "warning",
+        "hover",
+        "overlay",
+        "shadow",
     ] {
         if let Some(c) = k.token(name) {
             let _ = ui.set_global_property("Theme", name, SV::Brush(c.into()));
@@ -311,24 +327,90 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     gtk::init()?;
 
-    let compiler = slint_interpreter::Compiler::default();
-    let result = spin_on(
-        compiler.build_from_source(include_str!("shell.slint").into(), "shell.slint".into()),
+    let kelbo = Kelbo::load(&base);
+    // le sezioni descritte (frontend.ui), generate e compilate con la shell
+    let mut sections = vec![];
+    let mut sources = String::new();
+    let mut problems = vec![];
+    if let Ok(k) = &kelbo {
+        for m in k
+            .sections()
+            .into_iter()
+            .filter(|m| m["frontend"]["ui"].is_string())
+        {
+            let prefix = format!("S{}", sections.len() + 1);
+            match native::load(&base, m, &k.lang, &k.catalog, &prefix) {
+                Ok((sec, src)) => {
+                    sources.push_str(&src);
+                    sections.push(sec);
+                }
+                Err(e) => problems.push(format!("{}: {e}", m["code"].as_str().unwrap_or("?"))),
+            }
+        }
+    }
+    let icons: Vec<String> = {
+        let mut all: Vec<String> = sections
+            .iter()
+            .flat_map(|s| s.plan.icons.iter().cloned())
+            .collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    let icons_global = format!(
+        "export global Icons {{\n{}}}\n",
+        icons
+            .iter()
+            .map(|i| format!(
+                "    in property <image> {};\n",
+                section::codegen::icon_prop(i)
+            ))
+            .collect::<String>()
     );
+    let places: String = sections
+        .iter()
+        .map(|s| {
+            format!(
+                "                if root.active == {}: {}Section {{ width: parent.width; height: parent.height; }}\n",
+                section::codegen::lit(&s.code),
+                s.prefix
+            )
+        })
+        .collect();
+    let full = format!(
+        "{}\n{icons_global}\n{sources}\n{}",
+        section::LIB,
+        include_str!("shell.slint").replace("/*SECTIONS*/", &places)
+    );
+    if std::env::args().any(|a| a == "--print") {
+        println!("{full}");
+        return Ok(());
+    }
+    let compiler = slint_interpreter::Compiler::default();
+    let result = spin_on(compiler.build_from_source(full, "shell.slint".into()));
+    let mut failed = false;
     for d in result.diagnostics() {
         if d.level() == slint_interpreter::DiagnosticLevel::Error {
             eprintln!("{d}");
+            failed = true;
         }
     }
+    if failed {
+        return Err("sorgente generato non valido (--print per vederlo)".into());
+    }
     let ui = result.component("Shell").ok_or("shell.slint")?.create()?;
+    for p in &problems {
+        eprintln!("ui.json {p}");
+    }
 
-    let kelbo = match Kelbo::load(&base) {
+    let kelbo = match kelbo {
         Ok(k) => Some(k),
         Err(e) => {
             ui.set_property("notice", SV::String(format!("Kelbo: {e}").into()))?;
             None
         }
     };
+    let native_codes: Rc<Vec<String>> = Rc::new(sections.iter().map(|s| s.code.clone()).collect());
     if let Some(k) = &kelbo {
         fill(&ui, k);
         if let Some(first) = k
@@ -380,9 +462,67 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             SV::Void
         })?;
     }
+    // le sezioni descritte: runtime sul ciclo di Slint, eventi di Kelbo
+    {
+        let open: Box<dyn Fn(String)> = Box::new(select.clone());
+        let mut rt = native::Runtime::new(
+            ui.clone_strong(),
+            sections,
+            icons::Sprite::parse(
+                &get_text(&format!("{base}/core/vendor/lucide/sprite.svg")).unwrap_or_default(),
+            ),
+            open,
+        );
+        rt.fill_icons(&icons);
+        let colors: Vec<(String, Color)> = kelbo
+            .as_ref()
+            .map(|k| {
+                let accent = k
+                    .token("accent")
+                    .unwrap_or(Color::from_rgb_u8(0x58, 0xa6, 0xff));
+                k.extensions
+                    .iter()
+                    .map(|m| {
+                        (
+                            m["code"].as_str().unwrap_or("").to_string(),
+                            ext_color(&m["color"], accent),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        rt.wire(&|code| {
+            colors
+                .iter()
+                .find(|(c, _)| c == code)
+                .map(|(_, c)| *c)
+                .unwrap_or(Color::from_rgb_u8(0x58, 0xa6, 0xff))
+        });
+        for i in 0..rt.sections.len() {
+            rt.refresh(i);
+        }
+        native::install(rt);
+        native::listen(base.clone());
+    }
     let run_action = {
-        let web = web.clone();
+        let (web, weak, native_codes) = (web.clone(), ui.as_weak(), native_codes.clone());
         move |id: &str| {
+            let active = weak
+                .upgrade()
+                .and_then(|ui| match ui.get_property("active") {
+                    Ok(SV::String(s)) => Some(s.to_string()),
+                    _ => None,
+                });
+            if id == "refresh"
+                && let Some(code) = active.filter(|c| native_codes.contains(c))
+            {
+                native::with_rt(|rt| {
+                    if let Some(i) = rt.index(&code) {
+                        rt.trigger(i, "refresh", false);
+                    }
+                });
+                return;
+            }
             if let Some((.., script)) = ACTIONS.iter().find(|a| a.0 == id)
                 && let Some(w) = web.borrow().as_ref()
             {
@@ -451,6 +591,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let (weak, web) = (ui.as_weak(), web.clone());
         let mut last = (0.0, 0.0, 0.0, 0.0);
         let mut repaint = 0u32;
+        let mut last_active = String::new();
+        let mut shown: Option<bool> = None;
+        let native_codes = native_codes.clone();
         follow.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             create();
             #[cfg(target_os = "linux")]
@@ -460,6 +603,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(ui) = weak.upgrade() else { return };
             while let Ok(code) = rx.try_recv() {
                 let _ = ui.set_property("active", SV::String(SharedString::from(code.as_str())));
+            }
+            // una sezione descritta al posto della webview: nascosta, e la sezione si carica
+            let active = match ui.get_property("active") {
+                Ok(SV::String(s)) => s.to_string(),
+                _ => String::new(),
+            };
+            let native = native_codes.contains(&active);
+            if active != last_active {
+                last_active = active.clone();
+                if native {
+                    native::with_rt(|rt| {
+                        if let Some(i) = rt.index(&active) {
+                            rt.trigger(i, "show", false);
+                        }
+                    });
+                }
+            }
+            if let Some(w) = web.borrow().as_ref()
+                && shown != Some(!native)
+            {
+                let _ = w.set_visible(!native);
+                shown = Some(!native);
+                repaint = 30;
             }
             let b = bounds(&ui);
             let (p, s) = (
@@ -495,6 +661,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
     };
     if let Some((code, secs)) = at(arg("--select")) {
+        let select = select.clone();
         let t = Timer::default();
         t.start(
             TimerMode::SingleShot,
@@ -509,6 +676,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             TimerMode::SingleShot,
             Duration::from_secs_f64(secs),
             move || run_action(&id),
+        );
+        timers.push(t);
+    }
+    // --script "<secondi>:<comando>;…" per le prove: set=<codice>.<nome>=<valore>,
+    // act=<codice>.<azione>.<indici>, answer (l'ultimo pulsante della domanda), select=<codice>
+    for step in arg("--script")
+        .unwrap_or_default()
+        .split(';')
+        .filter(|s| !s.is_empty())
+    {
+        let Some((secs, cmd)) = step.split_once(':') else {
+            continue;
+        };
+        let Ok(secs) = secs.parse::<f64>() else {
+            continue;
+        };
+        let cmd = cmd.to_string();
+        let select = select.clone();
+        let t = Timer::default();
+        t.start(
+            TimerMode::SingleShot,
+            Duration::from_secs_f64(secs),
+            move || {
+                native::script(&cmd, &select);
+            },
         );
         timers.push(t);
     }
@@ -528,5 +720,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     ui.run()?;
     web.borrow_mut().take();
+    native::uninstall();
     Ok(())
 }

@@ -3,7 +3,10 @@
 
 use std::collections::HashMap;
 
-pub struct Sprite(HashMap<String, String>);
+pub struct Sprite(
+    HashMap<String, String>,
+    std::cell::RefCell<HashMap<String, slint::Image>>,
+);
 
 impl Sprite {
     pub fn parse(svg: &str) -> Sprite {
@@ -23,7 +26,7 @@ impl Sprite {
             }
             rest = &rest[end + "</symbol>".len()..];
         }
-        Sprite(out)
+        Sprite(out, Default::default())
     }
 
     /// L'icona `name` (nomi di Lucide: lettere minuscole, cifre e trattini)
@@ -34,11 +37,16 @@ impl Sprite {
         {
             return None;
         }
+        if let Some(i) = self.1.borrow().get(name) {
+            return Some(i.clone());
+        }
         let inner = self.0.get(name)?;
         let svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"##
         );
-        slint::Image::load_from_svg_data(svg.as_bytes()).ok()
+        let img = slint::Image::load_from_svg_data(svg.as_bytes()).ok()?;
+        self.1.borrow_mut().insert(name.to_string(), img.clone());
+        Some(img)
     }
 }
 

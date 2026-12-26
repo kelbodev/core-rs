@@ -29,6 +29,7 @@
           { "header": "col.startedBy", "cell": { "type": "value", "value": "$row.owner.label", "style": "badge" } },
           { "header": "col.command", "cell": { "type": "value", "value": "$row.command", "style": "mono" } },
           {
+            "width": 90,
             "cell": {
               "type": "button",
               "label": "stop",
@@ -41,7 +42,7 @@
                   "text": { "key": "confirm.text", "params": { "name": "$row.name", "pid": "$row.pid", "port": "$row.port" } },
                   "code": "$row.command",
                   "notes": [
-                    { "text": { "key": "confirm.via", "params": { "owner": "$row.owner.label" } }, "visible": "$row.owner" },
+                    { "text": { "key": "confirm.via", "params": { "owner": "$row.owner.label" } }, "visible": "$row.owner.label" },
                     { "text": "confirm.forceHint", "visible": { "$not": { "$eq": ["$data.list.platform", "win32"] } } },
                     { "text": "confirm.forceHintWin", "visible": { "$eq": ["$data.list.platform", "win32"] } }
                   ],
