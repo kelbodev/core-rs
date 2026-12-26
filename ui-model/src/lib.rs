@@ -527,6 +527,7 @@ pub const SCHEMA: &[(&str, bool, Fields)] = &[
             ("actions", F::Node),
             ("gap", GAP),
             ("tone", TONE),
+            ("color", F::Value),
         ],
     ),
     (

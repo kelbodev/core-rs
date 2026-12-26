@@ -376,9 +376,19 @@ impl Section {
                 hex_color(&raw(&self.eval(v, vars))).unwrap_or_default(),
             )),
             Expr::FieldValue(bind) => {
-                let key = raw(vars.get("field").map(|f| &f["key"]).unwrap_or(&Value::Null));
-                let v = self.state.get(bind).map(|o| o[key.as_str()].clone());
-                SV::String(raw(&v.unwrap_or(Value::Null)).into())
+                let f = vars.get("field").cloned().unwrap_or(Value::Null);
+                let key = raw(&f["key"]);
+                let v = self
+                    .state
+                    .get(bind)
+                    .map(|o| o[key.as_str()].clone())
+                    .filter(|v| !v.is_null());
+                // una casella non toccata mostra il valore predefinito del campo
+                let v = match v {
+                    None if f["type"] == "checkbox" => f["default"].clone(),
+                    v => v.unwrap_or(Value::Null),
+                };
+                SV::String(raw(&v).into())
             }
             Expr::FieldOptions => {
                 let f = vars.get("field").cloned().unwrap_or(Value::Null);
@@ -634,6 +644,7 @@ impl Section {
                 .ok()
                 .and_then(serde_json::Number::from_f64)
                 .map_or(Value::Null, Value::Number),
+            FieldInput::Text(t) if field["type"] == "checkbox" => Value::Bool(t == "true"),
             FieldInput::Text(t) => Value::String(t),
             FieldInput::Pick(i) => Section::field_options(&field)
                 .get(i)

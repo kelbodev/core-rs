@@ -45,7 +45,10 @@ Where a component takes a value it is a literal, or a path: `$state.<name>`, `$d
 | `select` | `bind`, `options: [{ value, label }]` or `options: "<path to a list>"` with `value` and `label` fields |
 | `button` | `label`, `icon`, `variant` (`ghost`, `primary`, `danger`), `action`, `visible` (path) |
 | `table` | `rows` (path to a list), `columns: [{ header?, cell }]`, `empty`, `search` (`{ "query": "$state.search", "fields": [...] }`), `where` (`[{ "field": "own", "is": true, "when": "$state.mine" }]`), `count` (state name the shown rows count goes to), `fit` (`true`: as tall as its rows instead of filling the space, for several tables one under another) |
-| `fields` | `items` (path to a list of field descriptions from the backend: `{ key, label, type: text\|number\|password\|select, options: [{ value, label }], placeholder, hint, dependsOn }`), `bind` (a state object: each field writes its value under its `key`; choosing a value empties the fields whose `dependsOn` names it). For forms decided by data, as a tunnel transport's settings |
+| `fields` | `items` (path to a list of field descriptions from the backend: `{ key, label, type: text\|number\|password\|select\|checkbox, options: [{ value, label }], placeholder, hint, dependsOn, default }`; a `checkbox` writes `true` or `false` once touched and shows `default` until then), `bind` (a state object: each field writes its value under its `key`; choosing a value empties the fields whose `dependsOn` names it). For forms decided by data, as a tunnel transport's settings |
+| `card` | `title`, `actions` (a node beside the title), `gap`, `children`, `tone` (a fixed border tone), `color` (from the data: `#rrggbb` or a tone; border and a tinted background, like a sticky note) |
+| `each` | `items` (path to a list), `as`, `children` (repeated for each item), `direction` (`column`, `row`, `wrap`: the items go to the next line when they do not fit, aligned to the left), `gap`, `empty`, `scroll` |
+| `progress` | `value` (0..1), `tone`; in a row it takes the free width and is centered vertically |
 | `web` | `id`, `src` (a file declared in `frontend.web`), `params` (values passed to the page) |
 
 A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.

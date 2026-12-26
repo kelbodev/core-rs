@@ -407,7 +407,7 @@ impl Gen<'_> {
                 } else if n
                     .children
                     .iter()
-                    .any(|c| c.kind == "spacer" || c.bool("stretch"))
+                    .any(|c| c.kind == "spacer" || c.kind == "progress" || c.bool("stretch"))
                 {
                     // con `start` Slint non allarga i figli: lo spazio va a spacer e stretch
                     None
@@ -519,9 +519,16 @@ impl Gen<'_> {
             }
             "card" => {
                 let title = n.text("title");
-                let tint = match n.str("tone") {
-                    Some(t) => format!("Theme.tone({}, {p}.ext).with-alpha(0.6)", lit(t)),
-                    None => "Theme.border".into(),
+                // un colore dai dati (#rrggbb o un tono): bordo e sfondo tinti, come un foglietto
+                let (tint, fill) = if let Some(c) = n.get("color").cloned() {
+                    let c = self.tone(Some(&c), scope);
+                    (format!("{c}.with-alpha(0.7)"), format!("Theme.surface.mix({c}, 0.78)"))
+                } else {
+                    let t = match n.str("tone") {
+                        Some(t) => format!("Theme.tone({}, {p}.ext).with-alpha(0.6)", lit(t)),
+                        None => "Theme.border".into(),
+                    };
+                    (t, "Theme.surface".into())
                 };
                 let mut head = String::new();
                 if title.is_some() || n.get("actions").is_some() {
@@ -537,7 +544,7 @@ impl Gen<'_> {
                 let spacing = gap(n.str("gap"));
                 let body = self.children(&n.children, scope, ind + 2);
                 format!(
-                    "{pre}KCard {{ tint: {tint};\n{pre}    VerticalLayout {{ padding: 14px; spacing: {spacing};\n{head}{body}{pre}    }}\n{pre}}}\n"
+                    "{pre}KCard {{ tint: {tint}; fill: {fill};\n{pre}    VerticalLayout {{ padding: 14px; spacing: {spacing};\n{head}{body}{pre}    }}\n{pre}}}\n"
                 )
             }
             "text" | "value" => {
@@ -698,7 +705,9 @@ impl Gen<'_> {
                     Some(_) => self.tone(n.get("tone"), scope),
                     None => format!("{p}.ext"),
                 };
-                format!("{pre}KProgress {{ value: {v}; tint: {tint}; }}\n")
+                format!(
+                    "{pre}VerticalLayout {{ alignment: center; horizontal-stretch: 1; KProgress {{ value: {v}; tint: {tint}; }} }}\n"
+                )
             }
             "log" => {
                 let v = n.get("value").cloned().unwrap_or(Value::Null);
@@ -856,6 +865,13 @@ impl Gen<'_> {
         } else {
             ("start", "")
         };
+        // a capo: le voci vanno nella riga successiva quando non ci stanno (allineate a sinistra)
+        let wrap = n.str("direction") == Some("wrap");
+        let (kind, align) = if wrap {
+            ("FlexboxLayout", "start; flex-wrap: wrap; cross-axis-alignment: start")
+        } else {
+            (kind, align)
+        };
         let lay = format!(
             "{kind} {{ spacing: {spacing}; alignment: {align};\n{empty}{pre}    for v{k}[i{k}] in {list}: VerticalLayout {{ {item}\n{body}{pre}    }}\n{pre}}}"
         );
@@ -891,9 +907,10 @@ impl Gen<'_> {
         format!(
             "{pre}VerticalLayout {{ spacing: 10px; alignment: start;
 {pre}    for v{k}[i{k}] in {list}: VerticalLayout {{ spacing: 4px;
-{pre}        Text {{ text: {label}; color: Theme.muted; font-size: Theme.font-size - 1px; }}
+{pre}        if {kind} != \"checkbox\": Text {{ text: {label}; color: Theme.muted; font-size: Theme.font-size - 1px; }}
+{pre}        if {kind} == \"checkbox\": KCheck {{ text: {label}; checked: {val} == \"true\"; toggled => {{ {p}.fedit({j}, {path}, self.checked ? \"true\" : \"false\"); }} }}
 {pre}        if {kind} == \"select\": KSelect {{ options: {opts}; current: {cur}; picked(i) => {{ {p}.fpick({j}, {path}, i); }} }}
-{pre}        if {kind} != \"select\": KInput {{ text: {val}; placeholder: {ph}; password: {kind} == \"password\"; mono: true; edited => {{ {p}.fedit({j}, {path}, self.text); }} }}
+{pre}        if {kind} != \"select\" && {kind} != \"checkbox\": KInput {{ text: {val}; placeholder: {ph}; password: {kind} == \"password\"; mono: true; edited => {{ {p}.fedit({j}, {path}, self.text); }} }}
 {pre}        if {hint} != \"\": Text {{ text: {hint}; color: Theme.muted; font-size: Theme.font-size - 1px; wrap: word-wrap; }}
 {pre}    }}
 {pre}}}\n"

@@ -312,10 +312,11 @@ export component KItem inherits Rectangle {
 export component KCard inherits Rectangle {
     in property <string> title;
     in property <color> tint: Theme.border;
+    in property <color> fill: Theme.surface;
     border-radius: 8px;
     border-width: 1px;
     border-color: root.tint;
-    background: Theme.surface;
+    background: root.fill;
 }
 
 export component KLog inherits Rectangle {
