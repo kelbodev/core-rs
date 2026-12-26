@@ -1,0 +1,22 @@
+# Shell nativa di Kelbo 3 (in prova, ramo feature/native-ui): header, schede, barra a destra in
+# Slint, le sezioni web in una webview figlia (la shell web in modalità embed), quelle descritte
+# (ui.json) disegnate in Slint. Parla con Kelbo solo per HTTP, come la pagina. docs/NATIVE-UI.md.
+# Workspace a sé finché è in prova (Slint pesa sulla build del core).
+[package]
+name = "kelbo-shell"
+version = "0.0.0"
+license = "Apache-2.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+slint-interpreter = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+wry = "0.58"
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"

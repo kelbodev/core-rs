@@ -1,0 +1,532 @@
+//! Shell nativa di Kelbo 3 (in prova). Header, schede e barra a destra sono di Slint; la sezione
+//! attiva, finché non è descritta (ui.json), è la shell web in modalità embed in una webview
+//! figlia della finestra, che occupa l'area `content`. Tutto passa dall'HTTP di Kelbo, come per
+//! la pagina: elenco delle estensioni, layout (ordine delle schede, tema), cataloghi, icone.
+//!
+//! `kelbo-shell [--url http://127.0.0.1:<porta>] [--lang it|en] [--shot <secondi>]
+//! [--select <codice>@<secondi>] [--action <id>@<secondi>]`
+
+mod icons;
+mod theme;
+
+use serde_json::{Map, Value, json};
+use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint_interpreter::{ComponentInstance, Struct, Value as SV};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
+use wry::{Rect, WebViewBuilder, dpi};
+
+fn arg(name: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1).cloned())
+}
+
+/// Kelbo è sempre locale: si accetta solo http su 127.0.0.1 o localhost (come la finestra web)
+fn base_url() -> Result<String, String> {
+    let url = arg("--url").unwrap_or_else(|| {
+        let port = std::env::var("KELBO_PORT").unwrap_or_else(|_| "3500".into());
+        format!("http://127.0.0.1:{port}")
+    });
+    let url = url.trim_end_matches('/').to_string();
+    let rest = url.strip_prefix("http://").ok_or("solo http://")?;
+    let (host, port) = rest.split_once(':').ok_or("porta mancante")?;
+    if !matches!(host, "127.0.0.1" | "localhost") || port.parse::<u16>().is_err() {
+        return Err(format!("{url}: solo Kelbo locale"));
+    }
+    Ok(url)
+}
+
+fn get(url: &str) -> Result<ureq::Response, String> {
+    ureq::get(url)
+        .timeout(Duration::from_secs(15))
+        .call()
+        .map_err(|e| format!("{url}: {e}"))
+}
+
+fn get_json(url: &str) -> Result<Value, String> {
+    get(url)?.into_json().map_err(|e| format!("{url}: {e}"))
+}
+
+fn get_text(url: &str) -> Result<String, String> {
+    get(url)?.into_string().map_err(|e| format!("{url}: {e}"))
+}
+
+/// Lingua: --lang, altrimenti quella del sistema se Kelbo la ha, altrimenti l'italiano (la fonte)
+fn language(available: &[String]) -> String {
+    let wanted = arg("--lang").or_else(|| {
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+    });
+    let tag = wanted
+        .map(|v| v.split(['_', '.', '-']).next().unwrap_or("").to_lowercase())
+        .unwrap_or_default();
+    if available.contains(&tag) {
+        tag
+    } else {
+        "it".into()
+    }
+}
+
+/// `{ it, en }` → il testo nella lingua, poi in italiano
+fn pick(v: &Value, lang: &str) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Object(m) => m
+            .get(lang)
+            .or_else(|| m.get("it"))
+            .or_else(|| m.values().next())
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        _ => String::new(),
+    }
+}
+
+/// `#rrggbb` del manifest; altrimenti l'accento del tema
+fn ext_color(v: &Value, fallback: Color) -> Color {
+    v.as_str()
+        .and_then(theme::color)
+        .map(|theme::Rgba(r, g, b, a)| Color::from_argb_u8(a, r, g, b))
+        .unwrap_or(fallback)
+}
+
+struct Kelbo {
+    base: String,
+    lang: String,
+    catalog: Map<String, Value>,
+    extensions: Vec<Value>,
+    layout: Value,
+    icons: icons::Sprite,
+    tokens: theme::Tokens,
+}
+
+impl Kelbo {
+    fn load(base: &str) -> Result<Kelbo, String> {
+        let langs = get_json(&format!("{base}/api/core/i18n/languages"))
+            .ok()
+            .and_then(|v| v["languages"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|l| l["tag"].as_str().map(str::to_string))
+            .collect::<Vec<_>>();
+        let lang = language(&langs);
+        let catalog = get_json(&format!("{base}/core/i18n/{lang}.json"))
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        let extensions = get_json(&format!("{base}/api/core/extensions"))?
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let layout = get_json(&format!("{base}/api/core/layout")).unwrap_or(Value::Null);
+        let icons = icons::Sprite::parse(
+            &get_text(&format!("{base}/core/vendor/lucide/sprite.svg")).unwrap_or_default(),
+        );
+        let mut k = Kelbo {
+            base: base.to_string(),
+            lang,
+            catalog,
+            extensions,
+            layout,
+            icons,
+            tokens: theme::Tokens::new(),
+        };
+        k.tokens = k.theme_tokens();
+        Ok(k)
+    }
+
+    fn t(&self, key: &str) -> String {
+        self.catalog
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or(key)
+            .to_string()
+    }
+
+    /// Le variabili di shell.css (Kelbo Dark), con sopra quelle del tema scelto in layout.theme
+    /// (un tema di un'estensione, `<codice>/<id>`; "segui il sistema" non ancora)
+    fn theme_tokens(&self) -> theme::Tokens {
+        let mut t =
+            theme::parse(&get_text(&format!("{}/core/shell.css", self.base)).unwrap_or_default());
+        let id = self.layout["theme"]["id"].as_str().unwrap_or_default();
+        if let Some((code, theme_id)) = id.split_once('/')
+            && let Some(m) = self.extensions.iter().find(|m| m["code"] == code)
+            && let Some(th) = m["themes"]
+                .as_array()
+                .and_then(|a| a.iter().find(|th| th["id"] == theme_id))
+            && let Some(css) = th["css"].as_str()
+            && let Ok(text) = get_text(&format!("{}/ext/{code}/{css}", self.base))
+        {
+            t.extend(theme::parse(&text));
+        }
+        t
+    }
+
+    fn token(&self, name: &str) -> Option<Color> {
+        self.tokens
+            .get(name)
+            .map(|theme::Rgba(r, g, b, a)| Color::from_argb_u8(*a, *r, *g, *b))
+    }
+
+    /// Estensioni con un posto nella shell: attive, con frontend (anche senza pannello: il loro
+    /// pulsante le apre, una finestra mobile, invece di cambiare sezione)
+    fn sections(&self) -> Vec<&Value> {
+        let mut list: Vec<&Value> = self
+            .extensions
+            .iter()
+            .filter(|m| matches!(m["state"].as_str(), Some("ok" | "warning")))
+            .filter(|m| m["frontend"]["js"].is_string() || m["frontend"]["ui"].is_string())
+            .collect();
+        // ordine salvato (layout.tabs, poi layout.rail), poi "order" del manifest, poi il codice
+        let saved: Vec<&str> = ["tabs", "rail"]
+            .iter()
+            .flat_map(|k| self.layout[*k].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        list.sort_by_key(|m| {
+            let code = m["code"].as_str().unwrap_or_default();
+            (
+                saved.iter().position(|c| *c == code).unwrap_or(usize::MAX),
+                m["order"].as_i64().unwrap_or(100),
+                code.to_string(),
+            )
+        });
+        list
+    }
+
+    fn tab(&self, m: &Value) -> SV {
+        let label = pick(&m["name"], &self.lang);
+        let icon = m["icon"]
+            .as_str()
+            .and_then(|n| self.icons.image(n))
+            .unwrap_or_default();
+        let accent = self
+            .token("accent")
+            .unwrap_or(Color::from_rgb_u8(0x58, 0xa6, 0xff));
+        SV::Struct(Struct::from_iter([
+            (
+                "code".to_string(),
+                SV::String(m["code"].as_str().unwrap_or_default().into()),
+            ),
+            ("label".to_string(), SV::String(label.into())),
+            ("icon".to_string(), SV::Image(icon)),
+            (
+                "color".to_string(),
+                SV::Brush(ext_color(&m["color"], accent).into()),
+            ),
+            ("compact".to_string(), SV::Bool(m["position"] == "tab-icon")),
+        ]))
+    }
+}
+
+// le azioni dell'header: per ora aprono i dialoghi della shell web, nella webview
+const ACTIONS: &[(&str, &str, &str, &str)] = &[
+    (
+        "projects",
+        "folder-git-2",
+        "core.projects.buttonTitle",
+        "Projects.openPanel()",
+    ),
+    (
+        "extensions",
+        "puzzle",
+        "core.ext.buttonTitle",
+        "Extensions.open()",
+    ),
+    ("mcp", "bot", "core.mcp.buttonTitle", "Shell.openMcp()"),
+    (
+        "refresh",
+        "refresh-cw",
+        "core.action.refresh",
+        "Shell.refresh()",
+    ),
+];
+
+fn model(items: Vec<SV>) -> SV {
+    SV::Model(ModelRc::new(VecModel::from(items)))
+}
+
+fn fill(ui: &ComponentInstance, k: &Kelbo) {
+    for name in [
+        "bg", "surface", "surface2", "border", "text", "muted", "accent",
+    ] {
+        if let Some(c) = k.token(name) {
+            let _ = ui.set_global_property("Theme", name, SV::Brush(c.into()));
+        }
+    }
+    let sections = k.sections();
+    let (rail, tabs): (Vec<&Value>, Vec<&Value>) = sections
+        .into_iter()
+        .filter(|m| m["position"] != "header")
+        .partition(|m| m["position"] == "sidebar");
+    let _ = ui.set_property("tabs", model(tabs.iter().map(|m| k.tab(m)).collect()));
+    let _ = ui.set_property("rail", model(rail.iter().map(|m| k.tab(m)).collect()));
+    let actions = ACTIONS
+        .iter()
+        .map(|(id, icon, label, _)| {
+            SV::Struct(Struct::from_iter([
+                ("id".to_string(), SV::String((*id).into())),
+                ("label".to_string(), SV::String(k.t(label).into())),
+                (
+                    "icon".to_string(),
+                    SV::Image(k.icons.image(icon).unwrap_or_default()),
+                ),
+            ]))
+        })
+        .collect();
+    let _ = ui.set_property("actions", model(actions));
+    if let Ok(svg) = get(&format!("{}/icons/kelbo.svg", k.base)).and_then(|r| {
+        let mut b = vec![];
+        std::io::Read::read_to_end(&mut r.into_reader(), &mut b).map_err(|e| e.to_string())?;
+        Ok(b)
+    }) && let Ok(img) = Image::load_from_svg_data(&svg)
+    {
+        let _ = ui.set_property("logo", SV::Image(img));
+    }
+}
+
+fn spin_on<F: std::future::Future>(f: F) -> F::Output {
+    use std::task::{Context, Poll, Waker};
+    let mut f = std::pin::pin!(f);
+    let mut cx = Context::from_waker(Waker::noop());
+    loop {
+        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+            return v;
+        }
+    }
+}
+
+/// Stringa JavaScript (JSON) per evaluate_script: mai testo incollato in un'espressione
+fn js(s: &str) -> String {
+    json!(s).to_string()
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let base = base_url()?;
+    #[cfg(target_os = "linux")]
+    gtk::init()?;
+
+    let compiler = slint_interpreter::Compiler::default();
+    let result = spin_on(
+        compiler.build_from_source(include_str!("shell.slint").into(), "shell.slint".into()),
+    );
+    for d in result.diagnostics() {
+        if d.level() == slint_interpreter::DiagnosticLevel::Error {
+            eprintln!("{d}");
+        }
+    }
+    let ui = result.component("Shell").ok_or("shell.slint")?.create()?;
+
+    let kelbo = match Kelbo::load(&base) {
+        Ok(k) => Some(k),
+        Err(e) => {
+            ui.set_property("notice", SV::String(format!("Kelbo: {e}").into()))?;
+            None
+        }
+    };
+    if let Some(k) = &kelbo {
+        fill(&ui, k);
+        if let Some(first) = k
+            .sections()
+            .into_iter()
+            .find(|m| m["frontend"]["panel"] != false && m["position"] != "header")
+            .and_then(|m| m["code"].as_str())
+        {
+            ui.set_property("active", SV::String(first.into()))?;
+        }
+    }
+
+    let web: Rc<RefCell<Option<wry::WebView>>> = Rc::default();
+    // la sezione scelta dalla pagina (un'estensione che ne apre un'altra): messaggio ipc
+    let (tx, rx) = mpsc::channel::<String>();
+    let tx = Mutex::new(tx);
+
+    let panelless: Rc<Vec<String>> = Rc::new(
+        kelbo
+            .as_ref()
+            .map(|k| {
+                k.sections()
+                    .into_iter()
+                    .filter(|m| m["frontend"]["panel"] == false)
+                    .filter_map(|m| m["code"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    );
+    let select = {
+        let (weak, web) = (ui.as_weak(), web.clone());
+        move |code: String| {
+            if !panelless.contains(&code)
+                && let Some(ui) = weak.upgrade()
+            {
+                let _ = ui.set_property("active", SV::String(code.as_str().into()));
+            }
+            if let Some(w) = web.borrow().as_ref() {
+                let _ = w.evaluate_script(&format!("window.Shell && Shell.open({})", js(&code)));
+            }
+        }
+    };
+    {
+        let select = select.clone();
+        ui.set_callback("select", move |args| {
+            if let [SV::String(code)] = args {
+                select(code.to_string());
+            }
+            SV::Void
+        })?;
+    }
+    let run_action = {
+        let web = web.clone();
+        move |id: &str| {
+            if let Some((.., script)) = ACTIONS.iter().find(|a| a.0 == id)
+                && let Some(w) = web.borrow().as_ref()
+            {
+                let _ = w.evaluate_script(script);
+            }
+        }
+    };
+    {
+        let run_action = run_action.clone();
+        ui.set_callback("action", move |args| {
+            if let [SV::String(id)] = args {
+                run_action(id);
+            }
+            SV::Void
+        })?;
+    }
+
+    let bounds = |ui: &ComponentInstance| {
+        let f = |n: &str| match ui.get_property(n) {
+            Ok(SV::Number(x)) => x,
+            _ => 0.0,
+        };
+        Rect {
+            position: dpi::LogicalPosition::new(f("content-x"), f("content-y")).into(),
+            size: dpi::LogicalSize::new(f("content-w"), f("content-h")).into(),
+        }
+    };
+    // la webview si crea appena la finestra ha il suo handle nativo (su macOS non subito)
+    let mut create = {
+        let (weak, web) = (ui.as_weak(), web.clone());
+        let url = format!(
+            "{base}/?embed=1&lang={}",
+            kelbo.as_ref().map_or("it", |k| k.lang.as_str())
+        );
+        // --no-web: senza webview (per provare solo la parte nativa)
+        let mut done = kelbo.is_none() || std::env::args().any(|a| a == "--no-web");
+        move || {
+            if done {
+                return;
+            }
+            let Some(ui) = weak.upgrade() else { return };
+            let handle = ui.window().window_handle();
+            if wry::raw_window_handle::HasWindowHandle::window_handle(&handle).is_err() {
+                return;
+            }
+            done = true;
+            let tx = std::mem::replace(&mut *tx.lock().expect("ipc"), mpsc::channel().0);
+            let tx = Mutex::new(tx);
+            match WebViewBuilder::new()
+                .with_url(&url)
+                .with_bounds(bounds(&ui))
+                .with_ipc_handler(move |req| {
+                    if let Some(code) = req.body().strip_prefix("kelbo-section\n") {
+                        let _ = tx.lock().map(|t| t.send(code.to_string()));
+                    }
+                })
+                .build_as_child(&handle)
+            {
+                Ok(w) => *web.borrow_mut() = Some(w),
+                Err(e) => eprintln!("webview: {e}"),
+            }
+        }
+    };
+    let follow = Timer::default();
+    {
+        let (weak, web) = (ui.as_weak(), web.clone());
+        let mut last = (0.0, 0.0, 0.0, 0.0);
+        let mut repaint = 0u32;
+        follow.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            create();
+            #[cfg(target_os = "linux")]
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
+            let Some(ui) = weak.upgrade() else { return };
+            while let Ok(code) = rx.try_recv() {
+                let _ = ui.set_property("active", SV::String(SharedString::from(code.as_str())));
+            }
+            let b = bounds(&ui);
+            let (p, s) = (
+                b.position.to_logical::<f64>(1.0),
+                b.size.to_logical::<f64>(1.0),
+            );
+            let now = (p.x, p.y, s.width, s.height);
+            if now != last
+                && let Some(w) = web.borrow().as_ref()
+            {
+                let _ = w.set_bounds(b);
+                last = now;
+                repaint = 30;
+            }
+            // dopo che la webview nasce o si sposta, la finestra va ridipinta tutta: il
+            // renderer di Slint ridisegna solo le zone cambiate, e il resto (X11) resta nero
+            if repaint > 0 {
+                repaint -= 1;
+                if repaint % 10 == 0 {
+                    let flip = matches!(ui.get_property("repaint"), Ok(SV::Bool(true)));
+                    let _ = ui.set_property("repaint", SV::Bool(!flip));
+                }
+            }
+        });
+    }
+
+    // per gli screenshot: --select <codice>@<secondi>, --action <id>@<secondi>, --shot <secondi>
+    let mut timers = vec![];
+    let at = |spec: Option<String>| {
+        spec.and_then(|s| {
+            let (what, secs) = s.split_once('@')?;
+            Some((what.to_string(), secs.parse::<f64>().ok()?))
+        })
+    };
+    if let Some((code, secs)) = at(arg("--select")) {
+        let t = Timer::default();
+        t.start(
+            TimerMode::SingleShot,
+            Duration::from_secs_f64(secs),
+            move || select(code.clone()),
+        );
+        timers.push(t);
+    }
+    if let Some((id, secs)) = at(arg("--action")) {
+        let t = Timer::default();
+        t.start(
+            TimerMode::SingleShot,
+            Duration::from_secs_f64(secs),
+            move || run_action(&id),
+        );
+        timers.push(t);
+    }
+    if let Some(secs) = arg("--shot").and_then(|s| s.parse::<f64>().ok()) {
+        let web = web.clone();
+        let t = Timer::default();
+        t.start(
+            TimerMode::SingleShot,
+            Duration::from_secs_f64(secs),
+            move || {
+                // la webview figlia si chiude prima della finestra
+                web.borrow_mut().take();
+                let _ = slint::quit_event_loop();
+            },
+        );
+        timers.push(t);
+    }
+    ui.run()?;
+    web.borrow_mut().take();
+    Ok(())
+}

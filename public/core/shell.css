@@ -530,3 +530,6 @@
 .jv-editor-input{resize:none;background:transparent;color:transparent;caret-color:var(--text);outline:none;overflow:auto;width:100%}
 .jv-editor-input::selection{background:color-mix(in srgb,var(--ext-color, var(--accent)) 30%,transparent);color:transparent}
 .jv-editor-input::placeholder{color:var(--muted)}
+
+/* dentro la shell nativa (?embed): header e barra a destra li disegna la finestra */
+.embed header,.embed .right-rail{display:none !important}

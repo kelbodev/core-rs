@@ -72,5 +72,15 @@ Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions'
 
 - The shell as native widgets one at a time (header, project sidebar, settings and vault dialogs, extensions panel).
 - A described interface for the extensions: an extension declares its section as a tree of native components (lists, tables, forms, buttons, tabs, splits, toolbars, status texts) bound to its routes and events, and Kelbo draws it with native widgets. Only the parts that need a web engine are declared as web blocks inside that tree (the terminal's xterm, the editor's CodeMirror, diagrams), each a webview of its own in the native layout. So the terminal has native tabs, toolbar and settings around a web terminal.
-- A new contract next to the current one, not in its place: an extension that keeps a web section works as today (Kelbo 2's contract stays the same), the built-in and installable extensions move one at a time.
+- The extensions are duplicated (Kelbo 2's stay web in kelbo-extensions); Kelbo 3's move to the described interface one at a time and drop their web page, with no compatibility with Kelbo 2 to keep.
 - Open points before starting: the toolkit (native widgets and several webviews in one window on the three systems), the set of components and how they bind to data and actions, themes and the `it`/`en` catalogs shared by native and web parts, keyboard and focus across native and web parts.
+
+## M8 — Native shell (branch `feature/native-ui`)
+
+The toolkit is Slint with wry child webviews (`native-spike/`, results in [docs/NATIVE-UI.md](docs/NATIVE-UI.md)); the contract is `ui.json` (`ui-model/`).
+
+- [x] M8.1 Native window (`shell/`, `kelbo-shell`): header with logo and actions, section tabs with Lucide icons in the extension colours (saved order, `tab-icon` compact), right rail for `sidebar` extensions, theme from `layout.theme` over `shell.css`, language from the system or `--lang`; everything read from Kelbo over HTTP.
+- [x] M8.2 Web sections inside the native shell: one child webview with the web shell in embed mode (`?embed=1&lang=`, header and rail hidden), sections chosen with `Shell.open()`, sections opened from the page reported back over IPC (`kelbo-section`); header actions open the web dialogs for now.
+- [ ] M8.3 Described sections (`frontend.ui`) drawn by the renderer inside the shell, the webview hidden while one is active.
+- [ ] M8.4 Kelbo starts the native shell instead of the web window (`KELBO_WINDOW=native` while on trial), screenshots in CI on the three systems.
+- [ ] M8.5 Header actions native: theme menu (with "follow the system"), language, projects, extensions, MCP; badges and pills of the tabs.

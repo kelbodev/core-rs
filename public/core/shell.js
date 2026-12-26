@@ -2,6 +2,10 @@
 // view.html / style.css / view.js e contesto (ctx) passato ai moduli frontend.
 // Contratto in docs/EXTENSIONS.md. Navigazione, header e avvio dell'app.
 window.Shell = (() => {
+  // dentro la shell nativa di Kelbo 3 (?embed): header e barra a destra sono suoi, qui solo le
+  // sezioni; la sezione aperta da qui (ctx.open, un link) si dice alla finestra
+  const EMBED = new URLSearchParams(location.search).has('embed');
+  if (EMBED) document.documentElement.classList.add('embed');
   const { esc, js, cssColor, ansiToHtml, ansiState, toast, openModal, closeModal, apiClient, formatUptime, toolNotice, contextMenu } = window.UI;
   const { t, fmt } = window.I18n;
   const pick = v => window.I18n.pick(v);
@@ -1185,6 +1189,7 @@ window.Shell = (() => {
     // Estensione senza sidebar.html: il pannello occupa tutta la larghezza
     document.querySelector('.app').classList.toggle('no-sidebar', !!code && !exts.get(code).meta.frontend.sidebar);
     if (!code) return;
+    if (EMBED) { try { window.ipc?.postMessage(`kelbo-section\n${code}`); } catch { /* fuori dalla finestra */ } }
     applySidebarWidth(code);
 
     const entry = exts.get(code);
