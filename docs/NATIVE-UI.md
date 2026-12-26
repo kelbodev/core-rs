@@ -63,7 +63,16 @@ A table cell is a `text`, a `button` or a `row` of them, with `$row` paths.
 
 Kelbo reads `ui.json` when the extension is loaded and refuses it with the reasons (the extension is shown as broken, like a manifest error): version, known component types and fields, `bind` names in `state`, `get` and `call` paths among `backend.routes` with that method, `web.src` among the declared files, text keys in the extension's Italian catalog, at most 64 levels and 2000 components. A described section never runs code from the extension in the interface.
 
-## Open points
+## Toolkit: the Slint trial
+
+`native-spike/` (a workspace of its own, workflow "Native spike"): the Ports section as a Slint window (toolbar, search, checkbox, `StandardTableView`) with a terminal below in a wry webview created as a child of the same window (`build_as_child` on Slint's window handle), moved to the area the Slint layout gives it whenever it changes.
+
+- Linux (X11, here under Xvfb): it works, and the webview follows the layout when the window is resized. WebKitGTK needs the GTK loop run from a Slint timer, and without a GPU `WEBKIT_DISABLE_DMABUF_RENDERER=1` (otherwise a GLX error reaches winit's X error handler). In CI (Ubuntu 22.04) the window starts and closes cleanly, but the screenshot shows the web area still empty after 8 seconds.
+- Windows: it works (Fluent style, WebView2 in place).
+- macOS: waiting for a runner.
+- Wayland: wry child webviews are X11 only; under Wayland the window would run through XWayland, or the web blocks would need `build_gtk` in a GTK container, which Slint does not give.
+- Memory (Linux, release, PSS): Slint alone with the software renderer about 45 MB; with WebKitGTK loaded in the same process about 80 MB, plus WebKit's own processes as today.
+
 
 - The toolkit: native widgets and several webviews in one window on macOS, Windows and Linux (X11 and Wayland).
 - Themes for the native parts and the web blocks together; keyboard focus across them.
