@@ -74,3 +74,18 @@ Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions'
 - A described interface for the extensions: an extension declares its section as a tree of native components (lists, tables, forms, buttons, tabs, splits, toolbars, status texts) bound to its routes and events, and Kelbo draws it with native widgets. Only the parts that need a web engine are declared as web blocks inside that tree (the terminal's xterm, the editor's CodeMirror, diagrams), each a webview of its own in the native layout. So the terminal has native tabs, toolbar and settings around a web terminal.
 - A new contract next to the current one, not in its place: an extension that keeps a web section works as today (Kelbo 2's contract stays the same), the built-in and installable extensions move one at a time.
 - Open points before starting: the toolkit (native widgets and several webviews in one window on the three systems), the set of components and how they bind to data and actions, themes and the `it`/`en` catalogs shared by native and web parts, keyboard and focus across native and web parts.
+
+## Proposed extensions (not planned)
+
+### jira — Jira Cloud for the projects
+
+Only Atlassian's cloud (`*.atlassian.net`, email + API token in the vault). Kelbo 3 only: whether Kelbo 2 is still developed is decided after Kelbo 3 has been tried.
+
+- Issues assigned to me in the project's Jira project (`assignee = currentUser() AND statusCategory != Done`), and the unassigned ones (`assignee is EMPTY`) with "assign to me".
+- Start work on an issue: proposes the branch `features/<KEY>-<short-title>` (pattern per project), creates it with git, assigns the issue and applies the "start" transition.
+- When the branch is merged into `main` (seen after a fetch: branch in `--merged main` or deleted on the remote), proposes the "done" transition chosen in the project (Jira moves an issue only through its workflow's transitions).
+- The issue of the current branch (key, title, status) in the project, its description and comments without opening the browser.
+- The issue key as prefix of commit messages; a comment on the issue with the branch or pull request link.
+- Work time logged by hand as a worklog (no timer).
+- MCP tool `jira_issue(key)`, so an agent in the terminal reads the issue's description and acceptance criteria.
+- Project settings: site, Jira project key or a custom JQL, branch pattern, "start" and "done" transitions.
