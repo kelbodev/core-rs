@@ -99,3 +99,9 @@ The agents move out of the terminal extension into a separate installable extens
 - Each section has a default pre-prompt, editable in the project settings.
 - The MCP tools of db-client separate reading from writing; a write goes through a confirmation in Kelbo, not only through the agent's instructions.
 - Contract: how an extension opens the agent goes in `docs/EXTENSIONS.md` (a service of the `agents` extension, available only when it is installed).
+- A profile per agent says how its CLI takes the pre-prompt and the MCP server (to check against each CLI's `--help` when this is built, the options change often):
+  - Claude Code: `--append-system-prompt` (adds to its instructions; `--system-prompt` would replace them), `--mcp-config` with `--strict-mcp-config`.
+  - Gemini CLI: `-i`/`--prompt-interactive` as first message (`GEMINI_SYSTEM_MD` replaces the whole system prompt, not used), MCP through `mcpServers` in its settings or `gemini mcp add`.
+  - Codex CLI: the prompt as argument (first message), or its instructions setting through `-c`; MCP through `-c mcp_servers.<name>…`.
+  - Any other agent: the pre-prompt as first message, which every interactive CLI accepts.
+- The MCP configuration is passed on the command line or in a temporary file of Kelbo, never written into the user's global agent settings; nothing is written into the project's `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`, which belong to the user.
