@@ -116,7 +116,7 @@ window.Extensions = (() => {
             <label class="ext-toggle" title="${esc(t(e.state === 'off' ? 'core.ext.enable' : 'core.ext.disable'))}">
               <span class="ext-switch"><input type="checkbox" ${e.state === 'off' ? '' : 'checked'} ${busy ? 'disabled' : ''} onchange="Extensions.toggle(${js(e.code)}, this.checked)"><span></span></span>
               ${esc(t('core.ext.enabledLabel'))}</label>
-            ${(e.frontend?.js || e.frontend?.ui) && e.manifestPosition ? `<label class="ext-toggle">${esc(t('core.ext.positionLabel'))}
+            ${e.frontend?.js && e.manifestPosition ? `<label class="ext-toggle">${esc(t('core.ext.positionLabel'))}
               <select class="form-input ext-position" title="${esc(t('core.ext.positionTitle'))}" ${busy ? 'disabled' : ''} onchange="Extensions.position(${js(e.code)}, this.value)">
               ${['tab', 'tab-icon', 'header', 'sidebar'].map(p => `<option value="${p}" ${p === e.position ? 'selected' : ''}>${esc(t(`core.ext.position.${p}`))}${p === e.manifestPosition ? ` ${esc(t('core.ext.position.default'))}` : ''}</option>`).join('')}
               </select></label>` : ''}

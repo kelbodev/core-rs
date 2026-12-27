@@ -1,8 +1,6 @@
 //! La finestra di Kelbo (crate `kelbo-window`, wry/tao). Su macOS e Windows gira nello stesso
 //! processo; su Linux è l'eseguibile `kelbo-window` accanto a `kelbo`, avviato come processo a
-//! parte: `kelbo` non è collegato a WebKitGTK e senza parte lo stesso, come server. Con
-//! `kelbo-shell` accanto (la shell nativa) si apre quella, e la finestra web solo se manca, non
-//! si apre o `KELBO_WINDOW=web`.
+//! parte: `kelbo` non è collegato a WebKitGTK e senza parte lo stesso, come server.
 
 /// C'è uno schermo su cui aprire la finestra? (su Linux e BSD serve X11 o Wayland)
 pub fn available() -> bool {
@@ -19,65 +17,8 @@ pub fn available() -> bool {
 /// chiusa l'utente, `false` se la finestra non si è potuta aprire (e `on_close` non è chiamata)
 #[cfg(any(windows, target_os = "macos"))]
 pub fn run(url: &str, on_close: impl FnOnce() + 'static) -> bool {
-    if native(url) {
-        on_close();
-        return true;
-    }
     kelbo_window::run(url, Some(state_file()), on_close);
     true
-}
-
-/// La shell nativa (`kelbo-shell` accanto a `kelbo`, docs/NATIVE-UI.md), se c'è e
-/// `KELBO_WINDOW` non chiede la finestra web: `true` quando l'utente l'ha chiusa, `false` se non
-/// c'è o non si è aperta (allora si apre la finestra web)
-fn native(url: &str) -> bool {
-    use std::process::{Command, Stdio};
-    if std::env::var("KELBO_WINDOW").is_ok_and(|w| w == "web") {
-        return false;
-    }
-    let Some(exe) = beside(if cfg!(windows) {
-        "kelbo-shell.exe"
-    } else {
-        "kelbo-shell"
-    }) else {
-        return false;
-    };
-    // stdin: come per kelbo-window, il tubo aperto finché Kelbo vive tiene aperta la finestra
-    let child = Command::new(&exe)
-        .args(["--url", url, "--parent"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("kelbo: {}: {e}", exe.display());
-            return false;
-        }
-    };
-    let stdin = child.stdin.take();
-    let status = child.wait();
-    drop(stdin);
-    match status {
-        Ok(s) if s.success() => true,
-        Ok(s) => {
-            eprintln!("kelbo: kelbo-shell è uscita con {s}: si apre la finestra web");
-            false
-        }
-        Err(e) => {
-            eprintln!("kelbo: kelbo-shell: {e}");
-            false
-        }
-    }
-}
-
-/// Un eseguibile accanto a quello vero di Kelbo (non al link in ~/.local/bin)
-fn beside(name: &str) -> Option<std::path::PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let exe = exe.canonicalize().unwrap_or(exe);
-    let p = exe.parent()?.join(name);
-    p.is_file().then_some(p)
 }
 
 /// Il file in cui la finestra ricorda posizione e dimensione, nella cartella di Kelbo
@@ -90,11 +31,7 @@ fn state_file() -> std::path::PathBuf {
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn run(url: &str, on_close: impl FnOnce() + 'static) -> bool {
     use std::process::{Command, Stdio};
-    if native(url) {
-        on_close();
-        return true;
-    }
-    let Some(exe) = beside("kelbo-window") else {
+    let Some(exe) = helper() else {
         eprintln!("kelbo: kelbo-window non trovato accanto a kelbo");
         return false;
     };
@@ -136,4 +73,13 @@ pub fn run(url: &str, on_close: impl FnOnce() + 'static) -> bool {
             false
         }
     }
+}
+
+// kelbo-window accanto all'eseguibile vero (non al link in ~/.local/bin)
+#[cfg(not(any(windows, target_os = "macos")))]
+fn helper() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.canonicalize().unwrap_or(exe);
+    let p = exe.parent()?.join("kelbo-window");
+    p.is_file().then_some(p)
 }

@@ -78,17 +78,6 @@ pub fn is_file(v: Option<&Value>) -> bool {
     })
 }
 
-/// Una voce di `frontend.web`: un file, o una cartella con `/` alla fine (`vendor/xterm/`), i cui
-/// file servono alla pagina di un blocco web
-fn is_web_entry(v: &Value) -> bool {
-    match v.as_str() {
-        Some(f) => is_file(Some(&Value::String(
-            f.strip_suffix('/').unwrap_or(f).to_string(),
-        ))),
-        None => false,
-    }
-}
-
 /// `RE.test(v || '')`: il valore convertito in testo come fa `RegExp.test`
 fn re_text(v: Option<&Value>) -> String {
     if js::truthy(v) {
@@ -287,20 +276,10 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
     let frontend = f("frontend");
     if present(frontend) {
-        for k in ["html", "sidebar", "js", "css", "ui"] {
+        for k in ["html", "sidebar", "js", "css"] {
             if present(get(frontend, k)) && !is_file(get(frontend, k)) {
                 fail!("\"frontend.{k}\" deve essere un file nella cartella");
             }
-        }
-        // i blocchi web di una sezione descritta (docs/NATIVE-UI.md)
-        if present(get(frontend, "web"))
-            && !get(frontend, "web")
-                .and_then(Value::as_array)
-                .is_some_and(|a| a.iter().all(is_web_entry))
-        {
-            fail!(
-                "\"frontend.web\" deve essere una lista di file o cartelle (con / alla fine) nella cartella"
-            );
         }
         if present(get(frontend, "panel")) && !is_bool(get(frontend, "panel")) {
             fail!("\"frontend.panel\" deve essere true o false");
@@ -396,12 +375,7 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
         {
             fail!("widget \"{id}\": \"size\" deve essere \"s\", \"m\" o \"l\"");
         }
-        // un widget nativo (`ui`, docs/NATIVE-UI.md) o una pagina (`js`)
-        if present(w.get("ui")) {
-            if !is_file(w.get("ui")) {
-                fail!("widget \"{id}\": \"ui\" deve essere un file nella cartella");
-            }
-        } else if !is_file(w.get("js")) {
+        if !is_file(w.get("js")) {
             fail!("widget \"{id}\": \"js\" deve essere un file nella cartella");
         }
         let mut out = w.as_object().cloned().unwrap_or_default();
@@ -704,8 +678,7 @@ pub fn validate(m: &Value, folder: &str) -> Result<Value, String> {
 
 /// Tipi di un'estensione ricavati dal manifest (`extensionKinds` di Kelbo 2)
 pub fn kinds(m: &Value) -> Vec<&'static str> {
-    // una sezione web (`js`) o nativa (`ui`, descritta per la shell)
-    let fe_js = js::truthy(m.pointer("/frontend/js")) || js::truthy(m.pointer("/frontend/ui"));
+    let fe_js = js::truthy(m.pointer("/frontend/js"));
     let panel_false = m.pointer("/frontend/panel") == Some(&Value::Bool(false));
     let nonempty = |k: &str| {
         m.get(k)
@@ -731,21 +704,6 @@ pub fn kinds(m: &Value) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn voci_dei_blocchi_web() {
-        assert!(is_web_entry(&json!("page.html")));
-        assert!(is_web_entry(&json!("vendor/xterm/")));
-        for bad in [
-            json!("../x/"),
-            json!("/abs/"),
-            json!("a//b"),
-            json!("/"),
-            json!(3),
-        ] {
-            assert!(!is_web_entry(&bad), "{bad}");
-        }
-    }
 
     fn base() -> Value {
         json!({ "code": "sample", "name": "Sample", "color": "#112233", "version": "1.0.0", "kelbo": "^2.0" })

@@ -48,7 +48,7 @@ try {
 
   # solo i file della release: il resto della cartella resta com'è
   New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-  foreach ($f in 'kelbo.exe', 'kelbo-shell.exe', 'extensions', 'RELEASE', 'README.md', 'LICENSE') {
+  foreach ($f in 'kelbo.exe', 'extensions', 'RELEASE', 'README.md', 'LICENSE') {
     $from = Join-Path $src $f
     if (Test-Path $from) {
       $to = Join-Path $Dir $f

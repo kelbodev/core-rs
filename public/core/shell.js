@@ -2,36 +2,6 @@
 // view.html / style.css / view.js e contesto (ctx) passato ai moduli frontend.
 // Contratto in docs/EXTENSIONS.md. Navigazione, header e avvio dell'app.
 window.Shell = (() => {
-  // dentro la shell nativa di Kelbo 3 (?embed): header e barra a destra sono suoi, qui solo le
-  // sezioni; la sezione aperta da qui (ctx.open, un link) si dice alla finestra
-  const EMBED = new URLSearchParams(location.search).has('embed');
-  if (EMBED) document.documentElement.classList.add('embed');
-  // un blocco web di una sezione nativa (?block=<codice>/<modulo.js>): solo quel modulo, a tutta
-  // pagina, con il ctx di sempre; .html e .css con lo stesso nome se dichiarati in frontend.web
-  const BLOCK = (() => {
-    const v = new URLSearchParams(location.search).get('block') || '';
-    const m = /^([a-z0-9][a-z0-9-]{0,39})\/([A-Za-z0-9_./-]+\.js)$/.exec(v);
-    return m && !m[2].split('/').includes('..') ? { code: m[1], js: m[2] } : null;
-  })();
-  if (BLOCK) document.documentElement.classList.add('block');
-  // azioni della sezione arrivate prima che il modulo sia montato: tenute e date dopo
-  const earlyMessages = [];
-  let blockReady = false;
-  if (BLOCK) window.addEventListener('kelbo-message', e => { if (!blockReady) earlyMessages.push(e.detail); });
-  // nella shell nativa: la webview si mostra sopra una sezione nativa finché un pannello è aperto
-  if (EMBED) {
-    document.addEventListener('DOMContentLoaded', () => {
-      const overlay = document.getElementById('modalOverlay');
-      if (!overlay) return;
-      let open = false;
-      new MutationObserver(() => {
-        const now = overlay.classList.contains('open');
-        if (now === open) return;
-        open = now;
-        try { window.ipc?.postMessage(`kelbo-modal\n${now ? 1 : 0}`); } catch { /* fuori dalla finestra */ }
-      }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
-    });
-  }
   const { esc, js, cssColor, ansiToHtml, ansiState, toast, openModal, closeModal, apiClient, formatUptime, toolNotice, contextMenu } = window.UI;
   const { t, fmt } = window.I18n;
   const pick = v => window.I18n.pick(v);
@@ -61,7 +31,6 @@ window.Shell = (() => {
     if (failure) { toast(t('core.extensions.unavailable', { error: failure.message }), 'error'); return; }
     extList = list;
 
-    if (BLOCK) return initBlock(list);
     for (const meta of list) {
       if (meta.state === 'disabled') { console.warn(`[ext:${meta.code}] disattivata: ${meta.error}`); continue; }
       if (usable(meta) && meta.frontend?.js) addEntry(meta);
@@ -74,27 +43,6 @@ window.Shell = (() => {
   }
 
   const usable = meta => meta.state === 'ok' || meta.state === 'warning';
-
-  // Il modulo di un blocco web: montato come una sezione, poi `focus(params, ctx)` con i
-  // parametri della sezione nativa (window.kelbo.params e l'evento kelbo-params) e
-  // `message(detail, ctx)` per l'azione `web` della sezione
-  async function initBlock(list) {
-    const meta = list.find(m => m.code === BLOCK.code);
-    const web = meta?.frontend?.web || [];
-    if (!meta || !usable(meta) || !web.includes(BLOCK.js)) return;
-    const sibling = ext => { const f = BLOCK.js.replace(/\.js$/, ext); return web.includes(f) ? f : null; };
-    const entry = addEntry({ ...meta, position: 'tab', frontend: { js: BLOCK.js, html: sibling('.html'), css: sibling('.css'), sidebar: null } });
-    entry.tab?.remove();
-    await activate(meta.code);
-    try { await entry.loading; } catch { return; }
-    const focus = params => { try { entry.module?.focus?.(params || {}, entry.ctx); } catch (e) { console.error(e); } };
-    focus(window.kelbo?.params);
-    window.addEventListener('kelbo-params', e => focus(e.detail));
-    const deliver = detail => { try { entry.module?.message?.(detail, entry.ctx); } catch (err) { console.error(err); } };
-    window.addEventListener('kelbo-message', e => { if (blockReady) deliver(e.detail); });
-    blockReady = true;
-    for (const m of earlyMessages.splice(0)) deliver(m);
-  }
 
   function addEntry(meta) {
     const entry = { meta, panel: createPanel(meta), sidebar: createSidebar(meta), tab: null, module: null, ctx: null, loading: null, css: null };
@@ -1237,7 +1185,6 @@ window.Shell = (() => {
     // Estensione senza sidebar.html: il pannello occupa tutta la larghezza
     document.querySelector('.app').classList.toggle('no-sidebar', !!code && !exts.get(code).meta.frontend.sidebar);
     if (!code) return;
-    if (EMBED) { try { window.ipc?.postMessage(`kelbo-section\n${code}`); } catch { /* fuori dalla finestra */ } }
     applySidebarWidth(code);
 
     const entry = exts.get(code);
@@ -1253,10 +1200,6 @@ window.Shell = (() => {
   // Apertura da tab, pulsanti nell'header o altre estensioni; params (es. { project }) va a
   // focus(params, ctx) del modulo, se lo esporta, dopo il caricamento
   async function open(code, params) {
-    // dal blocco di una sezione nativa: la sezione la apre la finestra, con i parametri
-    if (BLOCK) { window.kelbo?.openSection?.(code, params && typeof params === 'object' ? params : undefined); return; }
-    // nella finestra i parametri servono anche a una sezione nativa (stato `open`)
-    if (EMBED && params && typeof params === 'object') { try { window.ipc?.postMessage(`kelbo-open\n${code}\n${JSON.stringify(params)}`); } catch { /* fuori dalla finestra */ } }
     if (!exts.has(code)) return;
     if (panelless(exts.get(code).meta)) return launch(exts.get(code), params);
     await activate(code);
@@ -1358,7 +1301,6 @@ window.Shell = (() => {
   // Avvio: estensioni, poi la prima sezione
   (async () => {
     await init();
-    if (BLOCK) return;
     const first = firstSection();
     if (first) activate(first);
     else document.querySelector('main.main').innerHTML =

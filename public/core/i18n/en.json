@@ -435,9 +435,5 @@
   "core.json.collapseAllTitle": "Close everything below the first level",
   "core.json.treeHint": "▾ closes a level, Alt+click the ones inside too",
   "core.vault.show": "Show password",
-  "core.vault.hide": "Hide password",
-  "core.copied": "Copied to the clipboard",
-  "core.eyedropper.hint": "Click to take the color · Esc or right click to cancel",
-  "core.eyedropper.failed": "The screen cannot be read: {error}",
-  "core.eyedropper.failedMac": "The screen cannot be read ({error}): on macOS Kelbo needs the Screen Recording permission, in System Settings → Privacy & Security"
+  "core.vault.hide": "Hide password"
 }

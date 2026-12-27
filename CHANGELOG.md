@@ -4,6 +4,10 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-alpha.10] - 2026-12-27
+
+Back to the web window of 3.0.0-alpha.7: the native shell of alpha.8 and alpha.9 is withdrawn, because it did not keep all the features of the extensions. The code is the one of alpha.7, with the built-in extensions in their web version; the installable extensions are back to their web interface in new versions.
+
 ## [3.0.0-alpha.9] - 2026-12-27
 
 The eyedropper over the whole screen (used by Color Picker 3.0.1), and small fixes to the native sections.

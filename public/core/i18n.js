@@ -85,9 +85,7 @@ window.I18n = (() => {
       source = data.source || source;
       languages = data.languages || [];
     } catch (e) { console.warn('[i18n] lingue non disponibili:', e.message); }
-    // ?lang=: la lingua scelta dalla shell nativa che contiene la pagina (?embed)
-    const asked = new URLSearchParams(location.search).get('lang');
-    const wanted = [asked, storage.get(), ...(navigator.languages || [navigator.language])].filter(Boolean);
+    const wanted = [storage.get(), ...(navigator.languages || [navigator.language])];
     lang = negotiate(wanted, languages.map(l => l.tag)) || source;
     chain = chainFor(lang);
     await loadChain();

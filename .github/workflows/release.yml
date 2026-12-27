@@ -80,12 +80,6 @@ jobs:
       - run: cargo build --release --locked --target ${{ matrix.target }} -p kelbo
       - if: runner.os == 'Linux'
         run: cargo build --release --locked --target ${{ matrix.target }} -p kelbo-window
-      # la shell nativa (shell/, workspace a sé): Kelbo la apre al posto della finestra web
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: shell-${{ matrix.target }}
-          workspaces: shell
-      - run: cargo build --release --locked --target ${{ matrix.target }} --manifest-path shell/Cargo.toml
       - uses: actions/download-artifact@v4
         with:
           name: extensions
@@ -97,7 +91,6 @@ jobs:
           mkdir "$name"
           exe=kelbo; [ "$RUNNER_OS" = Windows ] && exe=kelbo.exe
           cp "target/${{ matrix.target }}/release/$exe" "$name/"
-          cp "shell/target/${{ matrix.target }}/release/${exe/kelbo/kelbo-shell}" "$name/"
           if [ "$RUNNER_OS" = Linux ]; then
             cp "target/${{ matrix.target }}/release/kelbo-window" "$name/"
             ! ldd "$name/kelbo" | grep -E 'webkit|gtk'

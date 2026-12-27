@@ -90,7 +90,7 @@ tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
 
 # solo i file della release: il resto della cartella resta com'è
 mkdir -p "$dir"
-for f in kelbo kelbo-window kelbo-shell extensions RELEASE README.md LICENSE; do
+for f in kelbo kelbo-window extensions RELEASE README.md LICENSE; do
   if [ -e "$tmp/$name/$f" ]; then
     rm -rf "${dir:?}/$f.new"
     mv "$tmp/$name/$f" "$dir/$f.new"
