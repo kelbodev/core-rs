@@ -89,3 +89,13 @@ Only Atlassian's cloud (`*.atlassian.net`, email + API token in the vault). Kelb
 - Work time logged by hand as a worklog (no timer).
 - MCP tool `jira_issue(key)`, so an agent in the terminal reads the issue's description and acceptance criteria.
 - Project settings: site, Jira project key or a custom JQL, branch pattern, "start" and "done" transitions.
+
+### Agents of the terminal extension available to other extensions
+
+The agents stay where they are, an add-on of the editor provided by the terminal extension, and other extensions can open them in their own sections.
+
+- An extension opens an agent with a pre-prompt and the current context (project, selected connection or table, open file). Example: the database section tells the agent to work on the database through Kelbo's MCP tools.
+- The agent starts with the pre-prompt as additional instructions (Claude Code `--append-system-prompt`) and Kelbo's MCP server already configured (`--mcp-config`).
+- Each section has a default pre-prompt, editable in the project settings.
+- The MCP tools of db-client separate reading from writing; a write goes through a confirmation in Kelbo, not only through the agent's instructions.
+- Contract: how an extension opens the agent goes in `docs/EXTENSIONS.md` (a service of the terminal extension, available only when it is installed).
