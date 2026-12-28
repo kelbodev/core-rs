@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.1] - 2026-12-28
+
+### Fixed
+
+- Updates: pre-release versions are compared as SemVer, number by number, so 3.0.0-alpha.10 is no longer older than 3.0.0-alpha.9 and the update is offered. This version is called beta.1 so that the versions already installed, which still compare the text, see it as newer.
+
 ## [3.0.0-alpha.10] - 2026-12-27
 
 Back to the web window of 3.0.0-alpha.7: the native shell of alpha.8 and alpha.9 is withdrawn, because it did not keep all the features of the extensions. The code is the one of alpha.7, with the built-in extensions in their web version; the installable extensions are back to their web interface in new versions.

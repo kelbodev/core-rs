@@ -67,7 +67,9 @@ pub fn valid(v: &str) -> bool {
     parse(v).is_some()
 }
 
-/// Le pre-release vengono prima della versione finale (confronto delle stringhe come in JS)
+/// Le pre-release vengono prima della versione finale; tra pre-release si confrontano gli
+/// identificatori separati da "." come in SemVer: i numerici per valore (alpha.10 > alpha.9),
+/// un numerico prima di uno alfanumerico, a parità di prefisso la più corta prima
 pub fn compare(x: &Version, y: &Version) -> Ordering {
     (x.major, x.minor, x.patch)
         .cmp(&(y.major, y.minor, y.patch))
@@ -75,8 +77,35 @@ pub fn compare(x: &Version, y: &Version) -> Ordering {
             (None, None) => Ordering::Equal,
             (None, Some(_)) => Ordering::Greater,
             (Some(_), None) => Ordering::Less,
-            (Some(a), Some(b)) => crate::js::cmp_utf16(a, b),
+            (Some(a), Some(b)) => compare_pre(a, b),
         })
+}
+
+fn compare_pre(a: &str, b: &str) -> Ordering {
+    let num = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|c| c.is_ascii_digit()))
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
+    let (mut ia, mut ib) = (a.split('.'), b.split('.'));
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(p), Some(q)) => {
+                let o = match (num(p), num(q)) {
+                    (Some(m), Some(n)) => m.cmp(&n),
+                    (Some(_), None) => Ordering::Less,
+                    (None, Some(_)) => Ordering::Greater,
+                    (None, None) => crate::js::cmp_utf16(p, q),
+                };
+                if o != Ordering::Equal {
+                    return o;
+                }
+            }
+        }
+    }
 }
 
 pub fn compare_str(a: &str, b: &str) -> Option<Ordering> {
@@ -281,6 +310,25 @@ pub fn satisfies(version: &str, text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prerelease_numeric_identifiers() {
+        use std::cmp::Ordering::*;
+        assert_eq!(
+            super::compare_str("3.0.0-alpha.10", "3.0.0-alpha.9"),
+            Some(Greater)
+        );
+        assert_eq!(
+            super::compare_str("3.0.0-beta.1", "3.0.0-alpha.10"),
+            Some(Greater)
+        );
+        assert_eq!(
+            super::compare_str("3.0.0-alpha", "3.0.0-alpha.1"),
+            Some(Less)
+        );
+        assert_eq!(super::compare_str("3.0.0-1", "3.0.0-alpha"), Some(Less));
+        assert_eq!(super::compare_str("3.0.0", "3.0.0-beta.1"), Some(Greater));
+    }
+
     use super::*;
 
     #[test]
