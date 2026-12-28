@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.2] - 2026-12-28
+
+### Fixed
+
+- Icons: the symbols used are copied once into the page and the icons point to them, so WebKit (the macOS window) no longer loses the icons of the parts redrawn often, such as the buttons of the editor's status bar, until the page is reloaded.
+
 ## [3.0.0-beta.1] - 2026-12-28
 
 ### Fixed

@@ -395,9 +395,43 @@ window.UI = (() => {
   const ICON_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const SPRITE = '/core/vendor/lucide/sprite.svg';
   const isIconName = v => typeof v === 'string' && ICON_RE.test(v);
+  // I simboli usati vengono copiati una volta nella pagina (id "i-<nome>") e le icone li
+  // richiamano con un riferimento locale: WebKit, con i riferimenti allo sprite esterno, a volte
+  // perde le icone delle parti ridisegnate spesso (fino a ricaricare la pagina)
+  let spriteDoc = null, spriteDefs = null;
+  const wanted = new Set(), placed = new Set();
+  function placeIcons() {
+    if (!spriteDoc || !document.body) return;
+    if (!spriteDefs) {
+      const box = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      box.setAttribute('aria-hidden', 'true');
+      box.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+      spriteDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      box.appendChild(spriteDefs);
+      document.body.prepend(box);
+    }
+    for (const name of wanted) {
+      if (placed.has(name)) continue;
+      placed.add(name);
+      const sym = spriteDoc.getElementById(name);
+      if (!sym) continue;
+      const copy = document.importNode(sym, true);
+      copy.id = `i-${name}`;
+      spriteDefs.appendChild(copy);
+    }
+  }
+  if (typeof fetch === 'function' && typeof DOMParser === 'function') {
+    fetch(SPRITE).then(r => (r.ok ? r.text() : Promise.reject(new Error(String(r.status))))).then(text => {
+      spriteDoc = new DOMParser().parseFromString(text, 'image/svg+xml');
+      if (document.body) placeIcons(); else document.addEventListener('DOMContentLoaded', placeIcons, { once: true });
+    }).catch(() => {});
+  }
   function icon(name, { cls = '', title = '' } = {}) {
     if (!isIconName(name)) return '';
-    return `<svg class="i${cls ? ` ${esc(cls)}` : ''}" aria-hidden="${title ? 'false' : 'true'}"${title ? ` role="img" aria-label="${esc(title)}"` : ''} focusable="false"><use href="${SPRITE}#${name}"/></svg>`;
+    if (!placed.has(name)) { wanted.add(name); placeIcons(); }
+    // Finché lo sprite non è caricato (o se non si carica) resta il riferimento esterno
+    const ref = spriteDefs && spriteDoc.getElementById(name) ? `#i-${name}` : `${SPRITE}#${name}`;
+    return `<svg class="i${cls ? ` ${esc(cls)}` : ''}" aria-hidden="${title ? 'false' : 'true'}"${title ? ` role="img" aria-label="${esc(title)}"` : ''} focusable="false"><use href="${ref}"/></svg>`;
   }
   // Contenuto di un badge: testo, oppure { icon, text } (icona Lucide prima del testo)
   function badgeHtml(value) {
