@@ -75,6 +75,12 @@ Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions'
 - A new contract next to the current one, not in its place: an extension that keeps a web section works as today (Kelbo 2's contract stays the same), the built-in and installable extensions move one at a time.
 - Open points before starting: the toolkit (native widgets and several webviews in one window on the three systems), the set of components and how they bind to data and actions, themes and the `it`/`en` catalogs shared by native and web parts, keyboard and focus across native and web parts.
 
+## Proposed core changes (not planned)
+
+### One WebSocket for the page
+
+The streams share one SSE connection since 3.0.0-beta.4 (`/api/core/mux`), but every call (terminal input, resize, file commands) is still a request of its own. A WebSocket with an event dispatcher would carry both directions on one connection: the streams, and the calls of the extensions as messages, with lower latency for the terminal input. `ctx.api` and `ctx.api.events` stay as they are for the extensions.
+
 ## Proposed extensions (not planned)
 
 ### jira — Jira Cloud for the projects

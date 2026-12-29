@@ -463,16 +463,73 @@ window.Shell = (() => {
     // GET con risposta SSE (EventSource): restituisce una funzione per chiudere.
     // { reconnect: true }: a una connessione caduta EventSource riprova da sé (con Last-Event-ID,
     // se il server manda gli id) e onError arriva solo se il server rifiuta la riconnessione
-    api.events = (p, onEvent, onError, { reconnect = false } = {}) => {
-      const es = new EventSource(api.url(p));
-      es.onmessage = e => { try { onEvent(JSON.parse(e.data)); } catch {} };
-      es.onerror = () => {
-        if (reconnect && es.readyState === EventSource.CONNECTING) return;
-        es.close(); onError?.();
-      };
-      return () => es.close();
-    };
+    // Passa dallo stream unico della pagina (muxEvents): un EventSource per stream occupava una
+    // connessione ciascuno, e con molti terminali aperti le altre richieste restavano in coda
+    api.events = (p, onEvent, onError, opts = {}) => muxEvents(api.url(p), onEvent, onError, opts);
     return api;
+  }
+
+  // ---- stream delle estensioni su una sola connessione (GET /api/core/mux) ----
+  // Il core apre al suo interno lo stream dell'estensione e ne inoltra gli eventi su quello della
+  // pagina: { s: numero, d: dati, i: id SSE } e { s, e: true } quando finisce. Si comporta come un
+  // EventSource: con reconnect riapre (con Last-Event-ID) uno stream finito o una connessione
+  // caduta, senza chiama onError
+  const mux = { es: null, id: null, subs: new Map(), next: 1 };
+  const muxPost = (what, body) => fetch(`/api/core/mux/${mux.id}/${what}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: what === 'close',
+  });
+  function muxConnect() {
+    if (mux.es) return;
+    const es = mux.es = new EventSource('/api/core/mux');
+    es.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.mux) { mux.id = m.mux; for (const sub of mux.subs.values()) muxStart(sub); return; }
+      const sub = mux.subs.get(m.s);
+      if (!sub || sub.gen !== sub.live) return;
+      if (m.e) { muxEnded(sub); return; }
+      if (m.i != null) sub.last = m.i;
+      try { sub.onEvent(JSON.parse(m.d)); } catch { /* evento non JSON */ }
+    };
+    es.onerror = () => {
+      // connessione caduta: gli stream lato server non ci sono più
+      mux.id = null;
+      for (const sub of [...mux.subs.values()]) { sub.live = 0; if (!sub.reconnect) muxDrop(sub, true); }
+      if (es.readyState === EventSource.CLOSED) { mux.es = null; setTimeout(() => { if (mux.subs.size) muxConnect(); }, 3000); }
+    };
+  }
+  async function muxStart(sub) {
+    if (!mux.id || !mux.subs.has(sub.n)) return;
+    const gen = sub.gen = (sub.gen || 0) + 1;
+    sub.live = 0;
+    let ok = false;
+    try {
+      const r = await muxPost('open', { sub: sub.n, path: sub.path, ...(sub.last != null ? { lastEventId: String(sub.last) } : {}) });
+      ok = r.ok && (await r.json()).ok === true;
+    } catch { /* rete */ }
+    if (sub.gen !== gen || !mux.subs.has(sub.n)) return;
+    if (ok) sub.live = gen;
+    else if (mux.id) muxDrop(sub, true); // rifiutato, come un EventSource che riceve un errore
+  }
+  function muxEnded(sub) {
+    sub.live = 0;
+    if (!sub.reconnect) { muxDrop(sub, true); return; }
+    setTimeout(() => { if (mux.subs.get(sub.n) === sub) muxStart(sub); }, 3000);
+  }
+  function muxDrop(sub, failed) {
+    if (mux.subs.get(sub.n) !== sub) return;
+    mux.subs.delete(sub.n);
+    if (failed) { try { sub.onError?.(); } catch (e) { console.error(e); } }
+  }
+  function muxEvents(path, onEvent, onError, { reconnect = false } = {}) {
+    const sub = { n: mux.next++, path, onEvent, onError, reconnect, last: null, gen: 0, live: 0 };
+    mux.subs.set(sub.n, sub);
+    muxConnect();
+    if (mux.id) muxStart(sub);
+    return () => {
+      if (mux.subs.get(sub.n) !== sub) return;
+      mux.subs.delete(sub.n);
+      if (mux.id) muxPost('close', { sub: sub.n }).catch(() => {});
+    };
   }
 
   // ---- eventi del server (Kelbo 2.59) ----

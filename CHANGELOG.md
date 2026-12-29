@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.4] - 2026-12-29
+
+### Fixed
+
+- The streams of the extensions (`ctx.api.events`: terminal sessions, npm output, editor watch and LSP…) share one connection of the page (`GET /api/core/mux`; the core opens each stream inside and forwards its events). Each `EventSource` held a browser connection while open, and every terminal session open in the editor and in the Terminal section held two: with a few of them the other requests of the page (input, file commands, icons) waited in the queue, even after a reload.
+
 ## [3.0.0-beta.3] - 2026-12-29
 
 ### Fixed
