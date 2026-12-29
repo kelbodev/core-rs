@@ -4,6 +4,12 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.3] - 2026-12-29
+
+### Fixed
+
+- Installed extensions: the SSE lines can arrive as notifications, without waiting for an answer (`sseNotify` in the greeting, used by the extensions built with the new runtime). Before, every line was a call that waited for the core: the terminal, which sends every piece of output to every connected page while it holds the session, kept the session busy with an agent that redraws the screen, and the input and the opening of the streams waited seconds.
+
 ## [3.0.0-beta.2] - 2026-12-28
 
 ### Fixed

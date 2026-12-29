@@ -251,6 +251,7 @@ fn launch(remote: &Arc<Remote>) -> Result<Value, String> {
                         Ok(json!({
                             "code": r.code, "dir": r.dir.to_string_lossy(),
                             "dataDir": r.data_dir.to_string_lossy(),
+                            "sseNotify": true,
                         })),
                     );
                     if let Some(tx) = hello_tx.lock().expect("hello").take() {
@@ -413,6 +414,27 @@ impl Remote {
 
     fn notified(&self, method: &str, p: &Value) {
         match method {
+            // una riga SSE senza risposta (le estensioni che lo sanno, vedi "sseNotify"): se il
+            // client se n'è andato, l'estensione lo sa da "stream.closed"
+            "sse.send" => {
+                let sid = p["sid"].as_u64().unwrap_or(0);
+                let sent = match self.open_of(sid) {
+                    Some(Open::Sse(sse)) => match p.get("comment").and_then(Value::as_str) {
+                        Some(c) => sse.comment(c),
+                        None => {
+                            let kind = p["type"].as_str().unwrap_or("");
+                            match p.get("id").and_then(Value::as_str) {
+                                Some(id) => sse.send_id(kind, p["data"].clone(), id),
+                                None => sse.send(kind, p["data"].clone()),
+                            }
+                        }
+                    },
+                    _ => false,
+                };
+                if !sent && let Some(conn) = self.conn() {
+                    conn.notify("stream.closed", json!({ "sid": sid }));
+                }
+            }
             "events.emit" => self
                 .ctx
                 .emit(p["type"].as_str().unwrap_or(""), p["data"].clone()),
