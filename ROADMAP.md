@@ -79,7 +79,7 @@ Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions'
 
 ### One WebSocket for the page
 
-The streams share one SSE connection since 3.0.0-beta.4 (`/api/core/mux`), but every call (terminal input, resize, file commands) is still a request of its own. A WebSocket with an event dispatcher would carry both directions on one connection: the streams, and the calls of the extensions as messages, with lower latency for the terminal input. `ctx.api` and `ctx.api.events` stay as they are for the extensions.
+The streams share one SSE connection since 3.0.0-beta.4 (`/api/core/mux`), but every call (terminal input, resize, file commands) is still a request of its own. A WebSocket with an event dispatcher would carry both directions on one connection: the streams, and the calls of the extensions as messages, with lower latency for the terminal input. `ctx.api` and `ctx.api.events` stay as they are for the extensions. Both ways stay at first: HTTP routes and SSE keep working for every extension, the WebSocket is used by the extensions that declare it, moved one at a time, and the shell falls back to HTTP when the socket is not there.
 
 ## Proposed extensions (not planned)
 
