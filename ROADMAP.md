@@ -85,6 +85,8 @@ First step done in 3.0.0-beta.5 (`/api/core/ws`, docs/ARCHITECTURE.md "The page'
 
 ### jira — Jira Cloud for the projects
 
+Done in `jira` 1.0.0 (extensions-rs), except the issue key as prefix of commit messages, which needs a change in the built-in Git.
+
 Only Atlassian's cloud (`*.atlassian.net`, email + API token in the vault). Kelbo 3 only: whether Kelbo 2 is still developed is decided after Kelbo 3 has been tried.
 
 - Issues assigned to me in the project's Jira project (`assignee = currentUser() AND statusCategory != Done`), and the unassigned ones (`assignee is EMPTY`) with "assign to me".
@@ -95,6 +97,20 @@ Only Atlassian's cloud (`*.atlassian.net`, email + API token in the vault). Kelb
 - Work time logged by hand as a worklog (no timer).
 - MCP tool `jira_issue(key)`, so an agent in the terminal reads the issue's description and acceptance criteria.
 - Project settings: site, Jira project key or a custom JQL, branch pattern, "start" and "done" transitions.
+
+### documents — the documents of a project
+
+Decided with the user; Kelbo 3 only, an installable extension in Rust (`documents`, "Documenti").
+
+- A tree of virtual folders per project, plus a "General" space as in Notes. Folders are created, renamed, moved and removed by dragging; removing one removes only the links, never the files. The same file can be in several folders: one index entry, several links.
+- Documents are links to the original files, never copies: the path relative to the project for files inside it (moving the project keeps the links), absolute otherwise. Size, modification time and content hash are kept; a changed file is seen when it is opened and by a periodic scan of the linked files only, run when the machine is idle (no file watchers: unreliable and costly on `/mnt/c` from WSL). A file that is gone shows as "not found" with "Relink…"; a file with the same hash moved inside the project is proposed.
+- Files are chosen in Kelbo's own file browser, never the system's dialog (which would be the Windows one with the server in WSL): from `/` on Unix systems (WSL included, Windows drives under `/mnt/c`), from the drive letters on Windows, with the current project's folder and the home as shortcuts. Hidden entries only on request, only supported types listed, several files at once or a whole folder (recursive, with a confirmation of the count). Only canonical paths; reads only supported types, writes only linked `md` and `txt`.
+- Types: `md`, `txt` (UTF-8, UTF-16 with BOM, fallback to Windows-1252), `pdf`, `docx`, `xlsx`/`xls`/`ods`, `pptx`. Not `.doc` and `.ppt`, no OCR (a scanned PDF shows as "no text").
+- Preview: Markdown rendered (sanitized HTML), text, PDF with a bundled pdf.js (WebKitGTK has no PDF viewer), docx with a bundled docx-preview, spreadsheets as tables per sheet, presentations as the text of each slide.
+- Editing: `md` and `txt` only, saved over the original with a check that it did not change in the meantime, keeping line endings and encoding. Office files and PDFs: "Open with the system app" (`open` on macOS, `start` on Windows; from WSL through `explorer.exe` with the `\\wsl.localhost\…` path, to be checked under `kelbo service`, whose systemd unit may lack WSL interop).
+- Text extracted in the backend (docx and pptx from their XML, spreadsheets with `calamine`, PDF with `pdf-extract`) into an SQLite database with FTS5 (`unicode61 remove_diacritics 2`, prefix search, bm25 ranking, highlighted snippets) in the extension's data folder on that computer; limits per file (size and extracted text). Search in the current space or in all, by folder and type, with the page, sheet or slide when known; also in titles and paths.
+- Not exportable: nothing goes in `config.json`, so the export never carries it; losing the database loses links and index, never files. The index is not encrypted (full-text search needs the text, and the originals are plain on disk anyway).
+- No MCP tools for now.
 
 ### agents — the agents in an extension of their own
 
