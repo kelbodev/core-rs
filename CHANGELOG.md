@@ -4,6 +4,15 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.6] - 2026-12-31
+
+### Changed
+- **NPM on the WebSocket** (built-in NPM 1.4.0): its requests and the output of the scripts travel on the page's WebSocket, also when another extension uses NPM (`ctx.apiFor('npm')`: Monitor, the database add-ons). The built-in extensions come from the `builtins-web` branch of extensions-rs (`EXTENSIONS_SOURCE`), which starts from the commit used until now.
+- `ctx.apiFor(code)` uses the WebSocket when the extension `code` declares it.
+
+### Fixed
+- **NPM**: a script that ended before its start was recorded (a very short one, on a busy machine) stayed "running" for ever, with no exit code, and the pages got one `processes` event instead of two: its exit was overwritten by the start.
+
 ## [3.0.0-beta.5] - 2026-12-31
 
 ### Added

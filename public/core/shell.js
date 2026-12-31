@@ -935,7 +935,7 @@ window.Shell = (() => {
       // Un'altra estensione è caricata e attiva? (per funzioni che si appoggiano a lei)
       hasExtension: code => extList.some(e => e.code === code && (e.state === 'ok' || e.state === 'warning')),
       // Client per le API di un'altra estensione (/api/ext/<code>)
-      apiFor: code => withStreams(apiClient(`/api/ext/${code}`)),
+      apiFor: code => withStreams(apiClient(`/api/ext/${code}`), exts.get(code)?.meta),
       // widget delle estensioni attive, per chi li vuole mostrare (es. la dashboard)
       widgets: { list: listWidgets, mount: mountWidget },
       // add-on che estendono questa estensione (host): list() e activate(hostApi), che importa i
@@ -1007,7 +1007,7 @@ window.Shell = (() => {
       vault: window.Vault,
       open,
       hasExtension: code => extList.some(e => e.code === code && usable(e)),
-      apiFor: code => withStreams(apiClient(`/api/ext/${code}`)),
+      apiFor: code => withStreams(apiClient(`/api/ext/${code}`), exts.get(code)?.meta),
     };
   }
 
@@ -1449,7 +1449,7 @@ window.Shell = (() => {
       vault: window.Vault,
       open,
       hasExtension: code => extList.some(e => e.code === code && usable(e)),
-      apiFor: code => withStreams(apiClient(`/api/ext/${code}`)),
+      apiFor: code => withStreams(apiClient(`/api/ext/${code}`), exts.get(code)?.meta),
       // il pannello dell'estensione, se è già stato aperto (per chi vuole riusarne lo stato)
       panelCtx: () => extCtx || exts.get(meta.code)?.ctx || null,
       widget: {
