@@ -4,6 +4,13 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.7] - 2026-12-31
+
+### Changed
+- **More extensions on the WebSocket**: the built-in Git 1.2.0, HTTP client 1.7.0, Mock server 1.2.0, DB client 1.4.0, Tunnels 1.1.0 and Dashboard 1.1.0 (`builtins-web` branch of extensions-rs). Dashboard widgets already used the transport of the extension that provides them.
+- **The server's events on the WebSocket**: the page no longer opens `GET /api/core/events` (still there for the fallback and for Kelbo 2's clients), so it holds one connection to Kelbo. After a reconnection, or when a page falls behind, the listeners re-read (`resync`) in both cases; before, a page that fell behind on the EventSource missed the events without re-reading.
+- **Update check done by the server, when the machine is not busy**: a minute after start and then every 6 hours (instead of 15 s and once a day), only with the CPU under 50% (load average per core on macOS and Linux, busy time over 2 s on Windows); while it stays busy it tries again every 5 minutes, and after 2 hours it checks anyway. The `core:updates` event carries the state (installed extensions and Kelbo itself): the badge of the Extensions button updates without requests.
+
 ## [3.0.0-beta.6] - 2026-12-31
 
 ### Changed

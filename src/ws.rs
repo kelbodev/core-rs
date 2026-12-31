@@ -120,7 +120,9 @@ fn handle(
     tx: &mpsc::Sender<Message>,
     m: Value,
 ) {
-    let ext = ext_of(st, &m);
+    // "core": solo lo stream degli eventi del server (come GET /api/core/events), mai un'estensione
+    let core = m["ext"] == "core";
+    let ext = if core { None } else { ext_of(st, &m) };
     if let Some(id) = m.get("id").filter(|v| v.is_u64()).cloned() {
         let (st, headers, tx) = (st.clone(), headers.clone(), tx.clone());
         tokio::spawn(async move {
@@ -149,6 +151,8 @@ fn handle(
     tokio::spawn(async move {
         let name = m["ext"].clone();
         let opened = match ext.as_deref() {
+            _ if core && m["open"] == "/events" => Ok(st.events.stream()),
+            _ if core => Err(400),
             Some(code) => open_sub(&st, &headers, code, &m).await,
             None => Err(403),
         };

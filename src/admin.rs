@@ -35,7 +35,7 @@ pub fn router() -> Router<Arc<AppState>> {
             post(|State(s): S| async move {
                 blocking(&s, |s| {
                     s.updater.check();
-                    let _ = s.events.emit("core", "updates", Value::Null);
+                    emit_updates(&s);
                     Ok(axum::Json(s.updater.info()))
                 })
                 .await
@@ -191,9 +191,9 @@ pub fn migrate_legacy(s: &AppState) {
 pub fn run_check(s: &AppState) -> Value {
     let fresh = installer(s).check_updates(&s.errors, None);
     *installer(s).updates.lock().expect("aggiornamenti") = fresh.clone();
-    // anche Kelbo stesso, come Kelbo 2 (un evento solo: il pannello rilegge tutto)
+    // anche Kelbo stesso, come Kelbo 2 (un evento solo, con lo stato di tutti e due)
     s.updater.check();
-    let _ = s.events.emit("core", "updates", Value::Null);
+    emit_updates(s);
     fresh
 }
 
@@ -259,10 +259,24 @@ fn param(k: &str, v: Value) -> Map<String, Value> {
 
 // Tutto quello che serve al pannello Estensioni
 async fn panel(State(s): S) -> Res {
-    blocking(&s, |s| {
-        let lock = installer(&s).locked();
+    blocking(&s, |s| Ok(axum::Json(panel_data(&s)))).await
+}
+
+/// `core:updates` con lo stato: le pagine aggiornano il numero sul pulsante senza richieste
+pub fn emit_updates(s: &AppState) {
+    let data = json!({ "panel": panel_data(s), "update": s.updater.info() });
+    let _ = s.events.emit("core", "updates", data);
+}
+
+/// Il corpo di `GET /extensions-admin`
+fn panel_data(s: &AppState) -> Value {
+    {
+        let lock = installer(s).locked();
         let list = s.extensions.list();
-        let present: Vec<String> = list.iter().map(|e| crate::js::string(e.get("code"))).collect();
+        let present: Vec<String> = list
+            .iter()
+            .map(|e| crate::js::string(e.get("code")))
+            .collect();
         let exts: Vec<Value> = list
             .into_iter()
             .map(|e| {
@@ -281,31 +295,30 @@ async fn panel(State(s): S) -> Res {
                         }),
                     );
                 }
-                o.insert("hasBackup".into(), json!(installed && installer(&s).has_backup(&code)));
+                o.insert("hasBackup".into(), json!(installed && installer(s).has_backup(&code)));
                 o.insert(
                     "update".into(),
-                    if installed { update_of(&s, &code, lock.get(&code)) } else { Value::Null },
+                    if installed { update_of(s, &code, lock.get(&code)) } else { Value::Null },
                 );
                 Value::Object(o)
             })
             .collect();
         // nell'elenco importato (export di un'altra macchina) ma non installate qui
-        let pending: Vec<Value> = settings(&s)["installed"]
+        let pending: Vec<Value> = settings(s)["installed"]
             .as_array()
             .into_iter()
             .flatten()
             .filter(|x| !present.contains(&crate::js::string(x.get("code"))))
             .cloned()
             .collect();
-        Ok(axum::Json(json!({
+        json!({
             "coreVersion": crate::extensions::contract_version(),
             "extensions": exts,
             "pending": pending,
-            "catalogs": catalog_urls(&s),
-            "updatesCheckedAt": installer(&s).updates.lock().expect("aggiornamenti")["checkedAt"].clone(),
-        })))
-    })
-    .await
+            "catalogs": catalog_urls(s),
+            "updatesCheckedAt": installer(s).updates.lock().expect("aggiornamenti")["checkedAt"].clone(),
+        })
+    }
 }
 
 async fn catalog(State(s): S, RawQuery(q): RawQuery) -> Res {
@@ -565,7 +578,7 @@ fn self_stream(s: Arc<AppState>, rollback: bool, tag: Option<String>) -> Respons
         };
         match r {
             Ok(done) => {
-                let _ = s.events.emit("core", "updates", Value::Null);
+                emit_updates(&s);
                 sse.send("done", done)
             }
             Err(e) => sse.send("error", error_event(&e)),

@@ -15,6 +15,8 @@ window.SelfUpdate = (() => {
     try { info = await api.get('/update'); } catch { info = null; }
     return info;
   }
+  // stato arrivato con l'evento core:updates (public/core/extensions.js)
+  const set = v => { info = v; };
   const available = () => !!info?.available;
   const checked = () => !!info?.checkedAt;
 
@@ -154,5 +156,5 @@ window.SelfUpdate = (() => {
     document.getElementById('modalFooter').innerHTML = `<button class="btn btn-ghost" onclick="location.reload()">${esc(t('core.update.reload'))}</button>`;
   }
 
-  return { load, available, checked, sectionHtml, check, whatsNew, start, rollback, close: closeModal };
+  return { load, set, available, checked, sectionHtml, check, whatsNew, start, rollback, close: closeModal };
 })();

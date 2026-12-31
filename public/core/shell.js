@@ -668,20 +668,28 @@ window.Shell = (() => {
   // gli eventi persi non tornano: ogni ascoltatore è chiamato con (null, { resync: true }) e rilegge.
   const serverListeners = new Map(); // nome → Set di funzioni
   const callListener = (fn, data, info) => { try { fn(data, info); } catch (e) { console.error(e); } };
-  let serverSource = null, serverWasOpen = false, serverLost = false;
+  // Passano dal WebSocket della pagina ({ ext: 'core', sub, open: '/events' }); se non si apre,
+  // dall'EventSource. Ogni core:ready dopo il primo (riconnessione, pagina rimasta indietro) → resync
+  let serverSource = null, serverWasOpen = false;
+  function onServerEvent(ev) {
+    if (!ev || typeof ev.type !== 'string') return;
+    if (ev.type === 'core:ready') {
+      if (serverWasOpen) for (const set of serverListeners.values()) for (const fn of set) callListener(fn, null, { resync: true });
+      serverWasOpen = true;
+      return;
+    }
+    for (const fn of serverListeners.get(ev.type) || []) callListener(fn, ev.data, { resync: false });
+  }
   function openServerEvents() {
     if (serverSource) return;
-    serverSource = new EventSource('/api/core/events');
-    serverSource.onmessage = e => {
-      let ev; try { ev = JSON.parse(e.data); } catch { return; }
-      if (ev.type === 'core:ready') {
-        if (serverWasOpen && serverLost) for (const set of serverListeners.values()) for (const fn of set) callListener(fn, null, { resync: true });
-        serverWasOpen = true; serverLost = false;
-        return;
-      }
-      for (const fn of serverListeners.get(ev.type) || []) callListener(fn, ev.data, { resync: false });
+    const viaEventSource = () => {
+      const es = new EventSource('/api/core/events'); // riprova da sé (Kelbo riavviato, rete)
+      es.onmessage = e => { let ev; try { ev = JSON.parse(e.data); } catch { return; } onServerEvent(ev); };
+      return () => es.close();
     };
-    serverSource.onerror = () => { serverLost = true; }; // EventSource riprova da sé (Kelbo riavviato, rete)
+    serverSource = typeof WebSocket === 'function'
+      ? wsEvents('core', '/events', onServerEvent, null, { reconnect: true }, viaEventSource)
+      : viaEventSource();
   }
   // per il core stesso (pannello Estensioni: controllo degli aggiornamenti finito)
   window.ServerEvents = { on: (name, fn) => serverEventsFor('core').on(name, fn) };

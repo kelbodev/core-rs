@@ -62,15 +62,15 @@ An installed extension (`installable/` of extensions-rs, M7) can be written in R
 
 ## The page's connections
 
-A page holds three connections to the core, whatever it shows:
+A page holds one connection to the core, the WebSocket, plus the mux only for the streams of the extensions that do not use it:
 
-- `GET /api/core/events`: the server's events (`ctx.events.emit`).
+- `GET /api/core/events`: the server's events (`ctx.events.emit`). Since 3.0.0-beta.7 the page receives them on the WebSocket (`{ ext: "core", sub, open: "/events" }`, the same `{ type, data }` events); this route is used only when the WebSocket cannot be opened, and by Kelbo 2's clients.
 - `GET /api/core/mux` (since 3.0.0-beta.4): the SSE streams of the extensions (`ctx.api.events`) that do not use the WebSocket. The core opens each stream inside (`POST /api/core/mux/{id}/open`) and forwards its events.
 - `GET /api/core/ws` (since 3.0.0-beta.5): one WebSocket for the extensions whose manifest declares `"transport": { "ws": true }`. `ctx.api.get/post/put/del` and `ctx.api.events` of those extensions travel on it as messages; every message names its extension (`ext`), and the core routes it to that extension's routes, the same ones HTTP reaches (the HTTP routes stay):
   - request `{ ext, id, method, path, body? }` → `{ ext, id, status, body }` (`path` relative to the extension, `/sessions/t1/input`);
   - stream `{ ext, sub, open: path, lastEventId? }` → `{ ext, sub, ok, status? }`, then `{ ext, sub, d, i? }` per event and `{ ext, sub, e: true }` at the end; `{ ext, sub, close: true }` closes it.
 
-  The core accepts the WebSocket only with Kelbo's own `Origin`, and refuses (`403 ws_not_allowed`) a message for an extension that is not active or did not declare it, and (`400 bad_request`) a path outside its routes. `ctx.api.stream` (POST with an SSE answer) and downloads stay on HTTP. When the WebSocket cannot be opened (three failures, retried every 30 s) the shell sends the requests over HTTP and the streams over the mux, so an extension works the same either way.
+  The core accepts the WebSocket only with Kelbo's own `Origin`, and refuses (`403 ws_not_allowed`) a message for an extension that is not active or did not declare it, and (`400 bad_request`) a path outside its routes. `ctx.api.stream` (POST with an SSE answer) and downloads stay on HTTP. `ext: "core"` is reserved: only the events stream, never a request. When the WebSocket cannot be opened (three failures, retried every 30 s) the shell sends the requests over HTTP and the streams over the mux, so an extension works the same either way.
 
 ## Crates
 

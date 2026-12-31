@@ -56,9 +56,15 @@ window.Extensions = (() => {
 
   async function init() {
     await load();
-    // il server controlla all'avvio (dopo 15-20 s) e una volta al giorno, e avvisa quando ha finito:
-    // il badge lo segue senza richieste a intervalli
-    window.ServerEvents?.on('core:updates', () => load());
+    // il server controlla (a macchina scarica, un minuto dopo l'avvio e poi ogni 6 ore) e manda lo
+    // stato con l'evento: il badge lo segue senza richieste; dopo una riconnessione si rilegge
+    window.ServerEvents?.on('core:updates', ev => {
+      if (!ev?.panel) { load(); return; }
+      data = ev.panel;
+      window.SelfUpdate?.set(ev.update ?? null);
+      renderBadge();
+      if (root() && !preview && !progress) render();
+    });
   }
 
   // ---- pannello ----

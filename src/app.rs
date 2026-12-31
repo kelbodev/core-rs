@@ -269,15 +269,24 @@ impl AppState {
         self.extensions.load();
         crate::admin::migrate_legacy(self);
         self.updater.cleanup();
-        // aggiornamenti delle installate: poco dopo l'avvio, poi una volta al giorno
+        // aggiornamenti (installate e Kelbo stesso): un minuto dopo l'avvio, poi ogni 6 ore, ma solo
+        // con la macchina scarica; se resta occupata si riprova ogni 5 minuti e dopo 2 ore si fa
+        // comunque. Le pagine ricevono lo stato con l'evento core:updates
         let weak = Arc::downgrade(self);
         std::thread::spawn(move || {
-            let mut wait = std::time::Duration::from_secs(15);
+            use std::time::{Duration, Instant};
+            let mut wait = Duration::from_secs(60);
             loop {
                 std::thread::sleep(wait);
+                let due = Instant::now();
+                while !crate::update::system_idle() && due.elapsed() < Duration::from_secs(2 * 3600)
+                {
+                    std::thread::sleep(Duration::from_secs(300));
+                }
                 let Some(s) = weak.upgrade() else { return };
                 crate::admin::run_check(&s);
-                wait = std::time::Duration::from_secs(24 * 3600);
+                drop(s);
+                wait = Duration::from_secs(6 * 3600);
             }
         });
     }

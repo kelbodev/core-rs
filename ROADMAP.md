@@ -79,7 +79,7 @@ Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions'
 
 ### One WebSocket for the page
 
-First step done in 3.0.0-beta.5 (`/api/core/ws`, docs/ARCHITECTURE.md "The page's connections"): requests and streams of the extensions that declare `"transport": { "ws": true }` (editor, terminal, script; NPM since 3.0.0-beta.6), HTTP and the mux for the others and as a fallback. Next: the other extensions one at a time; the server's events (`/api/core/events`) on the same socket.
+First step done in 3.0.0-beta.5 (`/api/core/ws`, docs/ARCHITECTURE.md "The page's connections"): requests and streams of the extensions that declare `"transport": { "ws": true }` (editor, terminal, script, color picker; NPM since 3.0.0-beta.6; Git, HTTP client, Mock server, DB client, Tunnels and Dashboard since 3.0.0-beta.7), and the server's events since 3.0.0-beta.7; HTTP and the mux for the others and as a fallback. Not planned: Docker, Kubectl, PM2 and the extensions used rarely, until needed.
 
 ## Proposed extensions (not planned)
 

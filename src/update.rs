@@ -714,6 +714,49 @@ fn swap(dir: &Path, from: &Path, keep: &Path) -> Result<(), String> {
 static RESTART: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
+/// La macchina è abbastanza scarica per un controllo degli aggiornamenti: CPU usata sotto il 50%
+/// (media del carico per core su macOS e Linux, tempo non inattivo in 2 s su Windows)
+pub fn system_idle() -> bool {
+    cpu_busy().is_none_or(|b| b < 0.5)
+}
+
+#[cfg(unix)]
+fn cpu_busy() -> Option<f64> {
+    let mut avg = [0f64; 3];
+    // SAFETY: getloadavg scrive al massimo 1 valore nel buffer di 3
+    let n = unsafe { libc::getloadavg(avg.as_mut_ptr(), 1) };
+    let cpus = std::thread::available_parallelism().ok()?.get() as f64;
+    (n == 1).then(|| avg[0] / cpus)
+}
+
+#[cfg(windows)]
+fn cpu_busy() -> Option<f64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    fn times() -> Option<(u64, u64)> {
+        let z = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut idle, mut kernel, mut user) = (z, z, z);
+        // SAFETY: tre FILETIME validi, scritti da GetSystemTimes
+        let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+        let v = |f: FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+        // il tempo del kernel comprende quello inattivo
+        (ok != 0).then(|| (v(idle), v(kernel) + v(user)))
+    }
+    let (i0, t0) = times()?;
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let (i1, t1) = times()?;
+    let total = t1.checked_sub(t0).filter(|t| *t > 0)?;
+    Some(1.0 - i1.saturating_sub(i0) as f64 / total as f64)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn cpu_busy() -> Option<f64> {
+    None
+}
+
 fn notify() -> &'static tokio::sync::Notify {
     RESTART.get_or_init(tokio::sync::Notify::new)
 }
@@ -780,6 +823,12 @@ pub fn relaunch() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn carico() {
+        assert!(cpu_busy().is_some_and(|b| b >= 0.0));
+    }
 
     #[test]
     fn tag() {
