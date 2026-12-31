@@ -4,6 +4,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+### Fixed
+- The eye of the master password field (show what was typed) is a button next to the field instead of inside it: the icon a password manager extension (1Password, Bitwarden, LastPass…) puts at the right end of password fields covered it and took the click.
+
 ## [3.0.0-beta.7] - 2026-12-31
 
 ### Changed
