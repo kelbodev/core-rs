@@ -429,7 +429,7 @@ window.Shell = (() => {
   }
 
   // Client API di un'estensione con le risposte SSE: stream (POST) ed events (GET)
-  function withStreams(api) {
+  function withStreams(api, meta) {
     // POST con risposta SSE (es. azioni git): onEvent({type, data}); restituisce l'exit code
     api.stream = async (p, body, onEvent) => {
       const res = await fetch(api.url(p), {
@@ -466,7 +466,137 @@ window.Shell = (() => {
     // Passa dallo stream unico della pagina (muxEvents): un EventSource per stream occupava una
     // connessione ciascuno, e con molti terminali aperti le altre richieste restavano in coda
     api.events = (p, onEvent, onError, opts = {}) => muxEvents(api.url(p), onEvent, onError, opts);
+    // "transport": { "ws": true } nel manifest: richieste e stream sul WebSocket della pagina
+    if (meta?.transport?.ws === true) wsApi(api, meta.code);
     return api;
+  }
+
+  // ---- WebSocket della pagina (GET /api/core/ws) ----
+  // Una connessione per le estensioni che la dichiarano: ogni messaggio dice di quale estensione
+  // è (ext), il core lo instrada sulle sue rotte. Richiesta { ext, id, method, path, body } →
+  // { ext, id, status, body }; stream { ext, sub, open, lastEventId } → { ext, sub, ok } e
+  // { ext, sub, d, i } fino a { ext, sub, e: true }; { ext, sub, close: true } lo chiude.
+  // Se il WebSocket non si apre (o cade e non torna), richieste e stream passano da HTTP e mux.
+  const ws = { sock: null, ready: null, open: false, down: 0, tried: 0, next: 1, calls: new Map(), subs: new Map() };
+  function wsConnect() {
+    if (ws.ready) return ws.ready;
+    ws.tried = Date.now();
+    ws.ready = new Promise(resolve => {
+      let sock;
+      try { sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/core/ws`); }
+      catch {
+        // non si può nemmeno creare: come una connessione che non si apre
+        resolve(false);
+        queueMicrotask(() => { ws.ready = null; ws.down++; for (const sub of [...ws.subs.values()]) wsFallback(sub); });
+        return;
+      }
+      ws.sock = sock;
+      const fail = setTimeout(() => { if (!ws.open) { try { sock.close(); } catch {} } }, 3000);
+      sock.onopen = () => {
+        clearTimeout(fail);
+        ws.open = true; ws.down = 0;
+        resolve(true);
+        for (const sub of ws.subs.values()) wsStart(sub);
+      };
+      sock.onmessage = e => {
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        if (m.id != null) {
+          const call = ws.calls.get(m.id);
+          if (call) { ws.calls.delete(m.id); call.resolve(m); }
+          return;
+        }
+        const sub = ws.subs.get(m.sub);
+        if (!sub || sub.gen !== sub.sent) return;
+        if (m.ok === false) { wsDrop(sub, true); return; }
+        if (m.ok === true) { sub.live = true; return; }
+        if (m.e) { wsEnded(sub); return; }
+        sub.live = true;
+        if (m.i != null) sub.last = m.i;
+        try { sub.onEvent(JSON.parse(m.d)); } catch { /* evento non JSON */ }
+      };
+      sock.onclose = () => {
+        clearTimeout(fail);
+        const was = ws.open;
+        ws.open = false; ws.sock = null; ws.ready = null; ws.down++;
+        resolve(false);
+        // le richieste in volo non hanno risposta: falliscono come una fetch senza rete
+        for (const call of ws.calls.values()) call.reject(new TypeError('WebSocket closed'));
+        ws.calls.clear();
+        for (const sub of [...ws.subs.values()]) {
+          sub.live = false; sub.sent = 0;
+          // non si è aperto: lo stream passa dal mux; caduto: come un EventSource
+          if (!was) wsFallback(sub);
+          else if (!sub.reconnect) wsDrop(sub, true);
+        }
+        if (ws.subs.size) setTimeout(() => { if (ws.subs.size && !ws.ready) wsConnect(); }, 0);
+      };
+    });
+    return ws.ready;
+  }
+  // il WebSocket c'è (o si apre entro poco): altrimenti HTTP
+  async function wsUsable() {
+    if (ws.open) return true;
+    // non si apre: HTTP, e un nuovo tentativo ogni 30 s invece che a ogni richiesta
+    if (ws.down >= 3 && !ws.ready && Date.now() - ws.tried < 30000) return false;
+    return wsConnect();
+  }
+  async function wsCall(code, method, path, body) {
+    const id = ws.next++;
+    const reply = new Promise((resolve, reject) => ws.calls.set(id, { resolve, reject }));
+    ws.sock.send(JSON.stringify({ ext: code, id, method, path, ...(body !== undefined ? { body } : {}) }));
+    const m = await reply;
+    if (m.status >= 400) {
+      const d = m.body && typeof m.body === 'object' ? m.body : null;
+      throw Object.assign(new Error(window.I18n.errorText(d, typeof m.body === 'string' && m.body ? m.body : `HTTP ${m.status}`)), { status: m.status, code: d?.code, data: d });
+    }
+    return m.body;
+  }
+  function wsStart(sub) {
+    if (!ws.open || ws.subs.get(sub.n) !== sub) return;
+    sub.gen = sub.sent = (sub.gen || 0) + 1;
+    sub.live = false;
+    ws.sock.send(JSON.stringify({ ext: sub.code, sub: sub.n, open: sub.path, ...(sub.last != null ? { lastEventId: String(sub.last) } : {}) }));
+  }
+  function wsEnded(sub) {
+    sub.live = false; sub.sent = 0;
+    if (!sub.reconnect) { wsDrop(sub, true); return; }
+    setTimeout(() => { if (ws.subs.get(sub.n) === sub) wsStart(sub); }, 3000);
+  }
+  function wsDrop(sub, failed) {
+    if (ws.subs.get(sub.n) !== sub) return;
+    ws.subs.delete(sub.n);
+    if (failed) { try { sub.onError?.(); } catch (e) { console.error(e); } }
+  }
+  function wsFallback(sub) {
+    if (ws.subs.get(sub.n) !== sub) return;
+    ws.subs.delete(sub.n);
+    sub.alt = sub.fallback();
+  }
+  function wsEvents(code, path, onEvent, onError, opts, fallback) {
+    const sub = { n: ws.next++, code, path, onEvent, onError, reconnect: !!opts.reconnect, last: null, gen: 0, sent: 0, live: false, alt: null, fallback };
+    ws.subs.set(sub.n, sub);
+    if (ws.open) wsStart(sub); else wsConnect();
+    return () => {
+      if (sub.alt) { sub.alt(); sub.alt = null; return; }
+      if (ws.subs.get(sub.n) !== sub) return;
+      ws.subs.delete(sub.n);
+      if (ws.open) ws.sock.send(JSON.stringify({ ext: code, sub: sub.n, close: true }));
+    };
+  }
+  // ctx.api di un'estensione sul WebSocket: stesse risposte ed errori di apiClient
+  function wsApi(api, code) {
+    const http = { get: api.get, post: api.post, put: api.put, del: api.del, events: api.events };
+    const via = (method, fallback) => async (p, b) =>
+      (await wsUsable()) ? wsCall(code, method, p, b) : fallback(p, b);
+    api.get = via('GET', http.get);
+    api.post = (p, b = {}) => via('POST', http.post)(p, b);
+    api.put = (p, b = {}) => via('PUT', http.put)(p, b);
+    api.del = via('DELETE', http.del);
+    api.events = (p, onEvent, onError, opts = {}) => {
+      // senza WebSocket (dopo tre tentativi falliti) lo stream passa dal mux
+      if (ws.down >= 3 && !ws.open && !ws.ready && Date.now() - ws.tried < 30000) return http.events(p, onEvent, onError, opts);
+      return wsEvents(code, p, onEvent, onError, opts, () => http.events(p, onEvent, onError, opts));
+    };
   }
 
   // ---- stream delle estensioni su una sola connessione (GET /api/core/mux) ----
@@ -695,7 +825,7 @@ window.Shell = (() => {
   // ---- contesto per i moduli frontend ----
   function makeContext(entry) {
     const { meta, panel, sidebar } = entry;
-    const api = withStreams(apiClient(`/api/ext/${meta.code}`));
+    const api = withStreams(apiClient(`/api/ext/${meta.code}`), meta);
     const quick = quickApi(meta.code);
 
     const sse = {
@@ -863,7 +993,7 @@ window.Shell = (() => {
   function addonContext(meta, host) {
     return {
       code: meta.code, meta, host,
-      api: withStreams(apiClient(`/api/ext/${meta.code}`)),
+      api: withStreams(apiClient(`/api/ext/${meta.code}`), meta),
       core: apiClient('/api/core'),
       t: window.I18n.scoped(meta.code),
       i18n: { get lang() { return window.I18n.lang; }, pick, apply: root => window.I18n.apply(root, meta.code) },
@@ -1305,7 +1435,7 @@ window.Shell = (() => {
     const extCtx = exts.get(meta.code)?.ctx;
     return {
       code: meta.code, meta, root: el,
-      api: withStreams(apiClient(`/api/ext/${meta.code}`)),
+      api: withStreams(apiClient(`/api/ext/${meta.code}`), meta),
       core: apiClient('/api/core'),
       t: window.I18n.scoped(meta.code),
       i18n: { get lang() { return window.I18n.lang; }, pick, apply: root => window.I18n.apply(root, meta.code) },

@@ -65,6 +65,7 @@
   "core.errors.ext_dep_cycle": "dipendenza circolare",
   "core.errors.host_not_allowed": "Host non consentito",
   "core.errors.origin_not_allowed": "Origine non consentita",
+  "core.errors.ws_not_allowed": "Estensione non attiva o senza WebSocket",
   "core.errors.json_required": "Content-Type deve essere application/json",
   "core.errors.json_invalid": "JSON non valido",
   "core.errors.internal": "Errore interno: {error}",

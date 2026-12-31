@@ -1,6 +1,6 @@
 [package]
 name = "kelbo"
-version = "3.0.0-beta.4"
+version = "3.0.0-beta.5"
 description = "Kelbo, the local developer dashboard: core in Rust"
 license = "Apache-2.0"
 repository = "https://github.com/kelbodev/core-rs"
@@ -8,7 +8,7 @@ edition = "2024"
 
 [dependencies]
 aes-gcm = "0.11.1"
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 flate2 = "1.1.11"
 form_urlencoded = "1"

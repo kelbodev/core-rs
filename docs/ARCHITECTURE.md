@@ -60,6 +60,18 @@ An installed extension (`installable/` of extensions-rs, M7) can be written in R
 - Lifetime: stopped (shutdown, then the process group) when the extension is disabled, reloaded or Kelbo stops; restarted after a crash with a growing wait, its routes answering `502` meanwhile, as `node-host`.
 - Kelbo 2 cannot run them. A version of an extension for Kelbo 3 only says `"kelbo": ">=3"` (a range Kelbo 2 never satisfies, so it keeps the last JavaScript version) and `"kelbo3": "<range>"`: when `kelbo3` is there Kelbo 3 checks it against its own version, otherwise it checks `kelbo` against the contract version (`KELBO2_SOURCE`), as before. Kelbo 2 validates a manifest before checking its range, and wants `backend.module`: a version for Kelbo 3 only keeps a stub module (`"module": "kelbo2.js"`, never loaded: Kelbo 3 runs the executable, Kelbo 2 skips the version), so Kelbo 2's preview goes on to the older tags. Kelbo 2 looks at the newest five tags at most: after more versions for Kelbo 3 only, its users pick the JavaScript one by tag. The example extension `runtime/examples/demo.rs` of extensions-rs, with `runtime/tests/process.test.js`, covers the whole contract.
 
+## The page's connections
+
+A page holds three connections to the core, whatever it shows:
+
+- `GET /api/core/events`: the server's events (`ctx.events.emit`).
+- `GET /api/core/mux` (since 3.0.0-beta.4): the SSE streams of the extensions (`ctx.api.events`) that do not use the WebSocket. The core opens each stream inside (`POST /api/core/mux/{id}/open`) and forwards its events.
+- `GET /api/core/ws` (since 3.0.0-beta.5): one WebSocket for the extensions whose manifest declares `"transport": { "ws": true }`. `ctx.api.get/post/put/del` and `ctx.api.events` of those extensions travel on it as messages; every message names its extension (`ext`), and the core routes it to that extension's routes, the same ones HTTP reaches (the HTTP routes stay):
+  - request `{ ext, id, method, path, body? }` → `{ ext, id, status, body }` (`path` relative to the extension, `/sessions/t1/input`);
+  - stream `{ ext, sub, open: path, lastEventId? }` → `{ ext, sub, ok, status? }`, then `{ ext, sub, d, i? }` per event and `{ ext, sub, e: true }` at the end; `{ ext, sub, close: true }` closes it.
+
+  The core accepts the WebSocket only with Kelbo's own `Origin`, and refuses (`403 ws_not_allowed`) a message for an extension that is not active or did not declare it, and (`400 bad_request`) a path outside its routes. `ctx.api.stream` (POST with an SSE answer) and downloads stay on HTTP. When the WebSocket cannot be opened (three failures, retried every 30 s) the shell sends the requests over HTTP and the streams over the mux, so an extension works the same either way.
+
 ## Crates
 
 | Crate | What |

@@ -65,6 +65,7 @@
   "core.errors.ext_dep_cycle": "circular dependency",
   "core.errors.host_not_allowed": "Host not allowed",
   "core.errors.origin_not_allowed": "Origin not allowed",
+  "core.errors.ws_not_allowed": "Extension not active or without WebSocket",
   "core.errors.json_required": "Content-Type must be application/json",
   "core.errors.json_invalid": "Invalid JSON",
   "core.errors.internal": "Internal error: {error}",

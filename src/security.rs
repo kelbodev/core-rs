@@ -17,7 +17,7 @@ use std::sync::Arc;
 // estensioni (Swagger UI); connect-src resta aperto per il "Try it out" di Swagger.
 pub const CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data:; font-src 'self' data:; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-fn allowed_origin(port: u16, origin: &str) -> bool {
+pub(crate) fn allowed_origin(port: u16, origin: &str) -> bool {
     origin == format!("http://127.0.0.1:{port}") || origin == format!("http://localhost:{port}")
 }
 

@@ -33,5 +33,6 @@ pub mod vault;
 pub mod vault_crypto;
 #[cfg(feature = "window")]
 pub mod window;
+pub mod ws;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

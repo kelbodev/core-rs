@@ -85,6 +85,8 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/mux", get(crate::mux::open_mux))
         .route("/mux/{id}/open", post(crate::mux::open_sub))
         .route("/mux/{id}/close", post(crate::mux::close_sub))
+        // una sola connessione WebSocket per pagina, per le estensioni che la dichiarano (ws.rs)
+        .route("/ws", get(crate::ws::open))
         .route("/extensions", get(|State(s): S| async move { axum::Json(Value::Array(s.extensions.list())) }))
         .route("/mcp", get(|State(s): S| async move { crate::mcp::panel(&s).map(axum::Json) }))
         .route(

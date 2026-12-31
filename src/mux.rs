@@ -76,7 +76,7 @@ pub async fn open_mux() -> Response {
 }
 
 /// Il percorso di uno stream di un'estensione: solo `/api/ext/…`, senza salti di cartella
-fn valid_path(p: &str) -> bool {
+pub(crate) fn valid_path(p: &str) -> bool {
     p.len() <= 4096
         && p.starts_with("/api/ext/")
         && !p
@@ -92,7 +92,7 @@ fn valid_path(p: &str) -> bool {
         && p.parse::<axum::http::Uri>().is_ok()
 }
 
-fn valid_last_id(v: &str) -> bool {
+pub(crate) fn valid_last_id(v: &str) -> bool {
     (1..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_graphic())
 }
 
@@ -221,7 +221,7 @@ async fn forward(body: Body, sub: u64, tx: mpsc::Sender<Bytes>) {
 }
 
 /// Fine del primo evento nel buffer: (posizione, lunghezza del separatore)
-fn find_end(buf: &[u8]) -> Option<(usize, usize)> {
+pub(crate) fn find_end(buf: &[u8]) -> Option<(usize, usize)> {
     let lf = buf.windows(2).position(|w| w == b"\n\n").map(|i| (i, 2));
     let crlf = buf
         .windows(4)

@@ -921,7 +921,7 @@ impl Extensions {
                 let desc = if js::truthy(m.get("description")) { m["description"].clone() } else { json!("") };
                 let kelbo = or_null("kelbo");
                 let traits = m.pointer("/projects/traits").filter(|v| js::truthy(Some(v))).cloned().unwrap_or(Value::Null);
-                json!({
+                let mut meta = json!({
                     "code": e.code(),
                     "name": m["name"],
                     "description": desc,
@@ -958,7 +958,12 @@ impl Extensions {
                     "warningInfo": e.warnings.iter().map(|w| self.note_info(Some(w))).collect::<Vec<_>>(),
                     "error": e.error,
                     "errorInfo": self.note_info(e.error.as_deref()),
-                })
+                });
+                // solo Kelbo 3, e solo se il manifest lo dichiara: l'elenco resta quello di Kelbo 2
+                if let Some(t) = m.get("transport").filter(|t| t.is_object()) {
+                    meta["transport"] = t.clone();
+                }
+                meta
             })
             .collect();
         let num = |v: &Value| v["order"].as_f64().unwrap_or(0.0);

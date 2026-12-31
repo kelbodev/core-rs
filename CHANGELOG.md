@@ -4,6 +4,11 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.5] - 2026-12-31
+
+### Added
+- **One WebSocket for the page** (`GET /api/core/ws`): the extensions that declare `"transport": { "ws": true }` in the manifest send their requests (`ctx.api.get/post/put/del`) and open their streams (`ctx.api.events`) on it, as messages that name the extension; the core routes them to the same routes as HTTP. About three times faster than a request each (0.6 ms instead of 1.9 ms in a row, 18 ms instead of 69 ms for 100 at once), and no limit of the browser's connections. HTTP and the mux stay, for the other extensions and as a fallback when the WebSocket cannot be opened. First to use it: Editor, Terminal and Script (their next versions).
+
 ## [3.0.0-beta.4] - 2026-12-29
 
 ### Fixed
