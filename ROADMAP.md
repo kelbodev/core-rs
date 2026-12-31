@@ -85,7 +85,7 @@ First step done in 3.0.0-beta.5 (`/api/core/ws`, docs/ARCHITECTURE.md "The page'
 
 ### jira — Jira Cloud for the projects
 
-Done in `jira` 1.0.0 (extensions-rs), except the issue key as prefix of commit messages, which needs a change in the built-in Git.
+Done in `jira` 1.0.0 (extensions-rs); the issue key as prefix of commit messages in `jira` 1.1.0, an add-on of the built-in Git (point `commit-message`, `git` 1.3.0, 3.0.0-beta.9).
 
 Only Atlassian's cloud (`*.atlassian.net`, email + API token in the vault). Kelbo 3 only: whether Kelbo 2 is still developed is decided after Kelbo 3 has been tried.
 

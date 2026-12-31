@@ -4,6 +4,11 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.9] - 2026-12-31
+
+### Added
+- **Git 1.3.0** (built-in, `builtins-web` branch of extensions-rs) is a host for add-ons, with the point `commit-message`: an add-on proposes the start of the commit message for the current branch. Jira 1.1.0 puts the key of the branch's issue there.
+
 ## [3.0.0-beta.8] - 2026-12-31
 
 ### Fixed
