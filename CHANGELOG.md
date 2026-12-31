@@ -9,6 +9,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 ### Added
 - **Git 1.3.0** (built-in, `builtins-web` branch of extensions-rs) is a host for add-ons, with the point `commit-message`: an add-on proposes the start of the commit message for the current branch. Jira 1.1.0 puts the key of the branch's issue there.
 
+### Fixed
+- **Extensions running as a process** (installed ones in Rust): the last line of a stream (for example the exit code of `ng update` in Angular CLI, or of a script) was sometimes lost on a busy machine, because the end of the stream could overtake it on the channel with the extension. A request on the channel now waits for the notifications received before it (`kelbo-ext`).
+
 ## [3.0.0-beta.8] - 2026-12-31
 
 ### Fixed
