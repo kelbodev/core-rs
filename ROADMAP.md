@@ -117,6 +117,8 @@ Decided with the user; Kelbo 3 only, an installable extension in Rust (`document
 
 ### agents — the agents in an extension of their own
 
+Done: core 3.0.0-beta.10 (`ctx.mcp_bridge`), terminal 4.0.0, agents 1.0.0 (contract in `CONTRACT.md` of the extension). Next: the database section of db-client opening the agent with its instructions.
+
 The agents move out of the terminal extension into a separate installable extension, `agents`, which depends on `terminal` (it runs the agents' CLIs in the terminal's pty). The terminal stays a plain terminal. `agents` adds itself to the editor as an add-on, as today, and other extensions can open it in their own sections.
 
 - An extension opens an agent with a pre-prompt and the current context (project, selected connection or table, open file). Example: the database section tells the agent to work on the database through Kelbo's MCP tools.
@@ -124,10 +126,10 @@ The agents move out of the terminal extension into a separate installable extens
 - Each section has a default pre-prompt, editable in the project settings.
 - The database MCP tools only read, for now (decided with the user): db-client keeps its read-only tools; writes confirmed in Kelbo are not part of this.
 - Contract: how an extension opens the agent is defined and documented by the `agents` extension itself (its own `ADDONS.md`-like file), not by the core; it is available only when `agents` is installed.
-- Decided with the user: the agents configured today in the terminal are not migrated (the terminal's `terminalAgents` section goes away with its agents). What changes: a new installable `agents` (config of the agents, quick commands, file references, profiles, pre-prompts, MCP config file); `terminal` 2.0.0 without agents, with sessions started from an argument list and environment (no shell quoting of the pre-prompt) that another extension can open and show; the editor's `dock` point serving two add-ons (shells from `terminal`, agents from `agents`), to check; the core giving extensions the MCP address and token.
+- Decided with the user: the agents configured today in the terminal are not migrated (the terminal's `terminalAgents` section goes away with its agents). What changes: a new installable `agents` (config of the agents, quick commands, file references, profiles, pre-prompts, MCP config file); `terminal` 4.0.0 without agents, with sessions started from an argument list and environment (no shell quoting of the pre-prompt) that another extension can open and show; the editor's `dock` point serving two add-ons (shells from `terminal`, agents from `agents`: it does, no change needed); the core giving extensions the MCP address (`ctx.mcp_bridge()`, the stdio bridge `kelbo mcp`, no token needed).
 - A profile per agent says how its CLI takes the pre-prompt and the MCP server (to check against each CLI's `--help` when this is built, the options change often):
-  - Claude Code: `--append-system-prompt` (adds to its instructions; `--system-prompt` would replace them), `--mcp-config` with `--strict-mcp-config`.
-  - Gemini CLI: `-i`/`--prompt-interactive` as first message (`GEMINI_SYSTEM_MD` replaces the whole system prompt, not used), MCP through `mcpServers` in its settings or `gemini mcp add`.
-  - Codex CLI: the prompt as argument (first message), or its instructions setting through `-c`; MCP through `-c mcp_servers.<name>…`.
-  - Any other agent: the pre-prompt as first message, which every interactive CLI accepts.
+  - Claude Code: `--append-system-prompt` (adds to its instructions; `--system-prompt` would replace them), `--mcp-config` (without `--strict-mcp-config`, so the user's own MCP servers stay).
+  - Gemini CLI: `-i`/`--prompt-interactive` as first message (`GEMINI_SYSTEM_MD` replaces the whole system prompt, not used), MCP in a system-defaults file of Kelbo (`GEMINI_CLI_SYSTEM_DEFAULTS_PATH`), below the user's and the project's settings.
+  - Codex CLI: `-c developer_instructions=…` (instructions, not a first message); MCP through `-c mcp_servers.kelbo…`.
+  - Any other agent: the pre-prompt pasted as first message, without sending it.
 - The MCP configuration is passed on the command line or in a temporary file of Kelbo, never written into the user's global agent settings; nothing is written into the project's `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`, which belong to the user.

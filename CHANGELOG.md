@@ -4,8 +4,11 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.10] - 2027-01-01
+
 ### Added
 - Extensions get `Ctx::mcp_bridge()` (process call `mcp.bridge`): the URL of Kelbo's MCP server and the stdio bridge `kelbo mcp` (command, arguments, environment of the instance), the same data the MCP panel shows, without the token. The `agents` extension uses it to start an agent with Kelbo's MCP server configured.
+- New installable extension **Agents 1.0.0** (`agents`): the coding agents moved out of the terminal, with the instructions of the section that opens them and Kelbo's MCP server configured for Claude Code, Codex, Gemini CLI or any other CLI. **Terminal 4.0.0** has no agents any more (they are not carried over) and offers other extensions sessions started from an argument list (`openSession`) and shown in their pages (`attachSession`).
 
 ## [3.0.0-beta.9] - 2026-12-31
 
