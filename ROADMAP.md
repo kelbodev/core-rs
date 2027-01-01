@@ -66,6 +66,38 @@ The extensions of kelbo-extensions rewritten in Rust stay installable and remova
 - [x] **M7.5** Providers served by an executable (calls over RPC, as for the JavaScript ones), needed by the tunnel transports and the database engines: `served_*` in `Extension`, listed with `native: false`, `provider_*` routed to the executable. Tested with the example extension
 - [x] **M7.6** The rest: `ports`, `pm2`, `monitor`, `script`, `db-diagram`, `angular-cli`, `kubectl`, `mongo-client`, then the database engines (`db-sqlite` with `rusqlite`, `db-postgres`, `db-mssql`; `db-oracle` stays JavaScript: the Rust driver needs the Oracle Instant Client). `docker` stays JavaScript too: its compose editor relies on the npm `yaml` library (edits that keep comments and layout, error messages with line and column), which no Rust crate reproduces. All done: `mongo-client` on the official MongoDB driver, `db-postgres` and `db-mssql` with their own clients of the PostgreSQL and TDS protocols, each compared request by request with the JavaScript version. Not ported: `calculator`, `swagger`, the themes (no backend) and the `lsp-*` providers
 
+## M8 — File browser in the core, backup of the configuration
+
+Decided with the user (3.0.0-beta.10).
+
+- [ ] **M8.1** File browser in the core, moved from the `documents` extension (its `fsys.rs` navigator and page dialog):
+  - API `GET /api/core/fs/browse?path=&files=&ext=`: folders, files when asked (filtered by extension), the system's roots (`/`, the drives on Windows, the Windows drives under WSL, as `documents` does today).
+  - No ready-made shortcuts (OneDrive, NAS, Desktop…): the user browses to the folder. The last folder opened is remembered.
+  - Frontend `ctx.ui.pickPath({ mode: 'folder' | 'file' | 'files', start, ext, title })` → the chosen path or paths, for the core and every extension; contract in Kelbo's `docs/EXTENSIONS.md`.
+  - Used by: the folder of a project (instead of the text field only), `documents` (a minor version without its own navigator, requiring the Kelbo version that has it), the backup destinations.
+- [ ] **M8.2** Backup:
+  - Destinations: one or more folders chosen with the file browser (a OneDrive folder, a NAS share…). Each backup goes in `<folder>/Kelbo/<computer name>/`, so several computers can share a destination.
+  - Content: a zip with `config.json` and the data folders of the extensions (each extension can be left out).
+  - Always encrypted with the master password (the vault's key), never in clear. With the vault locked when a backup is due, an icon in the header asks to unlock it; the backup is made as soon as it is unlocked.
+  - When: a minute after the last change of the configuration (one backup for a burst of saves), once a day anyway, and by hand from the settings.
+  - Written to a temporary file and renamed, so a synced folder never uploads half a file. A destination that cannot be reached (NAS off, disk unplugged) gives a notification and is tried again at the next backup; the others get it anyway.
+  - Kept: the last 20 and one a day for 30 days (settings). The cleanup touches only Kelbo's backups in its own subfolder.
+  - Restore from the settings: the backups of every destination, those of other computers too (a new computer). It asks for the master password of that backup, shows the differences section by section and restores the sections ticked, as the import does. A backup of the current state is made first. Projects whose folder is not found on this computer must be located again with the file browser before the restore completes.
+
+## M9 — Debugger, tests, CI in the projects
+
+Decided with the user (3.0.0-beta.10); installable extensions in extensions-rs.
+
+- [ ] **M9.1** Debugger (`debug`), following the language servers' pattern: the extension runs debug adapters (Debug Adapter Protocol) and bridges their messages to the page over the WebSocket; adapters as providers, like `lsp-*`:
+  - `debug-node` (VS Code's js-debug): Node and TypeScript with source maps; later Chrome, so Angular in the browser.
+  - `debug-php` (the Xdebug adapter of vscode-php-debug): listens on 9003, with path mappings (`/var/www` → the project's folder) for Docker and remote servers; for a remote server, `tunnels` can open the reverse tunnel of 9003 with the connection.
+  - Add-on of the editor: breakpoints in the gutter (kept per project), the current line, values on hover; a Debug pane with variables, watch, call stack, breakpoints and console; continue, step over/into/out, restart, stop.
+  - Start: "Debug" next to an npm script (the script with the inspector, then attach), attach to a running process, "Listen for Xdebug"; `.vscode/launch.json` read when the project has one.
+  - "Ask the agent" with the stack and the variables in the context.
+  - Steps: protocol, Node and breakpoints; PHP with Xdebug; Chrome/Angular; watch, conditional breakpoints and logpoints. The adapters' versions and options are checked when this is built.
+- [ ] **M9.2** Tests of a project: a section (or editor add-on) that finds jest/vitest/karma and phpunit, runs them, lists the failures with ▶ on the line in the editor, and "fix with the agent".
+- [ ] **M9.3** CI and pull requests in the Git section: the pipelines of the current branch and the open pull requests, with the log of a failed job that can be passed to the agent. GitHub (Actions API) and GitLab (REST API `projects/:id/pipelines`, `…/jobs`, `jobs/:id/trace`, with a token with `read_api`).
+
 ## After 3.0.0: native interface
 
 Decided after 3.0.0-alpha.6: the whole interface becomes native, the extensions' sections included, and the web stays only where it is needed. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#native-interface-direction).
