@@ -122,8 +122,9 @@ The agents move out of the terminal extension into a separate installable extens
 - An extension opens an agent with a pre-prompt and the current context (project, selected connection or table, open file). Example: the database section tells the agent to work on the database through Kelbo's MCP tools.
 - The agent starts with the pre-prompt as additional instructions (Claude Code `--append-system-prompt`) and Kelbo's MCP server already configured (`--mcp-config`).
 - Each section has a default pre-prompt, editable in the project settings.
-- The MCP tools of db-client separate reading from writing; a write goes through a confirmation in Kelbo, not only through the agent's instructions.
-- Contract: how an extension opens the agent goes in `docs/EXTENSIONS.md` (a service of the `agents` extension, available only when it is installed).
+- Writes through MCP (db-client tools that change data, confirmed in Kelbo) are left for later: db-client keeps its read-only tools.
+- Contract: how an extension opens the agent is defined and documented by the `agents` extension itself (its own `ADDONS.md`-like file), not by the core; it is available only when `agents` is installed.
+- Decided with the user: the agents configured today in the terminal are not migrated (the terminal's `terminalAgents` section goes away with its agents). What changes: a new installable `agents` (config of the agents, quick commands, file references, profiles, pre-prompts, MCP config file); `terminal` 2.0.0 without agents, with sessions started from an argument list and environment (no shell quoting of the pre-prompt) that another extension can open and show; the editor's `dock` point serving two add-ons (shells from `terminal`, agents from `agents`), to check; the core giving extensions the MCP address and token.
 - A profile per agent says how its CLI takes the pre-prompt and the MCP server (to check against each CLI's `--help` when this is built, the options change often):
   - Claude Code: `--append-system-prompt` (adds to its instructions; `--system-prompt` would replace them), `--mcp-config` with `--strict-mcp-config`.
   - Gemini CLI: `-i`/`--prompt-interactive` as first message (`GEMINI_SYSTEM_MD` replaces the whole system prompt, not used), MCP through `mcpServers` in its settings or `gemini mcp add`.
