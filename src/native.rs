@@ -500,6 +500,10 @@ impl Ctx for CoreCtx {
             .unwrap_or_default()
     }
 
+    fn mcp_bridge(&self) -> kelbo_ext::Result<Value> {
+        Ok(crate::mcp::client_config(&*self.state()?))
+    }
+
     fn vault_state(&self) -> kelbo_ext::Result<String> {
         let state = self.state()?;
         state

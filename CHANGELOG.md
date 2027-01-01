@@ -4,6 +4,9 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+### Added
+- Extensions get `Ctx::mcp_bridge()` (process call `mcp.bridge`): the URL of Kelbo's MCP server and the stdio bridge `kelbo mcp` (command, arguments, environment of the instance), the same data the MCP panel shows, without the token. The `agents` extension uses it to start an agent with Kelbo's MCP server configured.
+
 ## [3.0.0-beta.9] - 2026-12-31
 
 ### Added

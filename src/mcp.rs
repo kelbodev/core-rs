@@ -422,9 +422,9 @@ pub async fn handle(
     axum::Json(body).into_response()
 }
 
-/// `GET /api/core/mcp`: endpoint, token, ponte stdio e strumenti (per il pannello MCP)
-pub fn panel(state: &AppState) -> Result<Value, ApiError> {
-    let token = get_token(state.store.path()).map_err(|e| state.errors.internal(&e.to_string()))?;
+/// Il ponte stdio (`kelbo mcp`) e l'URL del server, senza il token: quello che serve per
+/// configurare un client MCP (il pannello, l'estensione agents con `ctx.mcp_bridge()`)
+pub fn client_config(state: &AppState) -> Value {
     let settings = crate::env::Settings::from_env();
     // il ponte è questo eseguibile (`kelbo mcp`), con il percorso assoluto (le app grafiche non
     // vedono il PATH della shell) e l'ambiente dell'istanza solo quando non è quello predefinito
@@ -441,14 +441,24 @@ pub fn panel(state: &AppState) -> Result<Value, ApiError> {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "kelbo".into());
+    json!({
+        "url": format!("http://127.0.0.1:{}/mcp", state.port),
+        "bridge": { "command": exe, "args": ["mcp"], "env": env },
+    })
+}
+
+/// `GET /api/core/mcp`: endpoint, token, ponte stdio e strumenti (per il pannello MCP)
+pub fn panel(state: &AppState) -> Result<Value, ApiError> {
+    let token = get_token(state.store.path()).map_err(|e| state.errors.internal(&e.to_string()))?;
+    let b = client_config(state);
     let list: Vec<Value> = tools(state)
         .iter()
         .map(|t| json!({ "name": t.name, "extension": t.extension, "description": t.description, "readOnly": t.read_only }))
         .collect();
     Ok(json!({
-        "url": format!("http://127.0.0.1:{}/mcp", state.port),
+        "url": b["url"],
         "token": token,
-        "bridge": { "command": exe, "args": ["mcp"], "env": env },
+        "bridge": b["bridge"],
         "tools": list,
     }))
 }

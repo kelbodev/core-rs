@@ -534,6 +534,7 @@ impl Remote {
             "ctx.require" => Ok(json!(ctx.require(&s("code")))),
             "service.call" => ctx.service_call(&s("code"), &s("name"), &args()),
             "vault.state" => ctx.vault_state().map(Value::String),
+            "mcp.bridge" => ctx.mcp_bridge(),
             "vault.encrypt" => ctx.vault_encrypt(&s("plaintext")),
             "vault.decrypt" => ctx.vault_decrypt(&p["box"]).map(Value::String),
             "vault.isRecord" => Ok(json!(ctx.vault_is_record(&p["value"]))),
