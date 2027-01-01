@@ -4,6 +4,11 @@ All notable changes to Kelbo 3 (the core in Rust). Kelbo 2's history is in [kelb
 
 ## [Unreleased]
 
+## [3.0.0-beta.11] - 2027-01-01
+
+### Added
+- **Database 1.5.0** (built-in, `builtins-web` branch of extensions-rs): add-on point `connection-actions`, buttons in the header of the connection shown, for the connection and the database of the tab. Agents 1.4.0 puts "Ask the agent" there.
+
 ## [3.0.0-beta.10] - 2027-01-01
 
 ### Added

@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "kelbo"
-version = "3.0.0-beta.10"
+version = "3.0.0-beta.11"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -1719,7 +1719,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext"
 version = "0.1.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "getrandom 0.3.4",
  "libc",
@@ -1730,7 +1730,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-dashboard"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1739,7 +1739,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-db-client"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "getrandom 0.3.4",
  "kelbo-ext",
@@ -1752,7 +1752,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-db-mysql"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "kelbo-ext-db-client",
@@ -1767,7 +1767,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-env"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1777,7 +1777,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-git"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "notify",
@@ -1788,7 +1788,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-http-client"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "base64 0.23.1",
  "fancy-regex",
@@ -1807,7 +1807,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-mock-server"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "httparse",
  "httpdate",
@@ -1821,7 +1821,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-npm"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "serde_json",
@@ -1830,7 +1830,7 @@ dependencies = [
 [[package]]
 name = "kelbo-ext-tunnels"
 version = "1.0.0"
-source = "git+https://github.com/kelbodev/extensions-rs?rev=8884ba18225b0e2f1ed4f515da6b420b3ea8125a#8884ba18225b0e2f1ed4f515da6b420b3ea8125a"
+source = "git+https://github.com/kelbodev/extensions-rs?rev=de5cd77a62a05b4c00c5d8acfe6fedd234888948#de5cd77a62a05b4c00c5d8acfe6fedd234888948"
 dependencies = [
  "kelbo-ext",
  "regex",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "kelbo-window"
-version = "3.0.0-beta.10"
+version = "3.0.0-beta.11"
 dependencies = [
  "block2",
  "objc2",
