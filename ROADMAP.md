@@ -165,3 +165,13 @@ The agents move out of the terminal extension into a separate installable extens
   - Codex CLI: `-c developer_instructions=…` (instructions, not a first message); MCP through `-c mcp_servers.kelbo…`.
   - Any other agent: the pre-prompt pasted as first message, without sending it.
 - The MCP configuration is passed on the command line or in a temporary file of Kelbo, never written into the user's global agent settings; nothing is written into the project's `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`, which belong to the user.
+
+### rss — a reader for technology feeds
+
+Proposed by the user; not tied to the projects: a place for technology news inside Kelbo. Kelbo 3 only, an installable extension in Rust (`rss`, "Feed"). To be decided when it is planned: header button or section, folders or tags, how often feeds are fetched.
+
+- Feeds added by URL (RSS 2.0, Atom, JSON Feed), or found from a site's `<link rel="alternate">`; import and export of OPML.
+- Items fetched in the backend at intervals and on request (conditional requests with `ETag`/`Last-Modified`), kept in an SQLite database in the extension's data folder with read and starred state; old read items removed after a time.
+- A list of unread items across all feeds or per feed, with the item's summary shown as sanitized HTML (no scripts, remote images only on request); "Open in the browser" for the full article.
+- A badge with the number of unread items.
+- Only `http`/`https` URLs, with limits on size and time of each request; the feed list goes in `config.json` (exportable), the items do not.
